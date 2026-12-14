@@ -1,0 +1,46 @@
+# Lessons learned (reference workshop, Dec 2026)
+
+## Slicing / toolchain
+- **Debian's PrusaSlicer 2.5** has no `klipper` G-code flavor or `firmware` object labels and can't
+  render thumbnails from the CLI. Workarounds in use: `gcode_flavor = marlin2`,
+  `gcode_label_objects = 1`, thumbnails rendered by OpenSCAD and embedded in PrusaSlicer's format
+  (`scripts/thumbnails.sh`). Pinning a newer slicer in a container removes all three.
+- With custom start G-code, put real `M190`/`M109` in it or PrusaSlicer inserts its own heat-up
+  first (double heating). Relative E needs `layer_gcode = G92 E0`.
+- Set `machine_limits_usage = time_estimate_only` with the real accel, or time estimates are off.
+- A temperature guard on the final G-code (every M104/M109/M140/M190) catches profile mistakes.
+
+## Calibration
+- First print: a single-layer square. "Spider web" first layer = Z offset too high (usually).
+- Tolerance test in two rounds: coarse (0–0.5 by 0.1), then fine around the transition. The
+  reference printer printed holes true to size: HOLE_COMP 0, press −0.03, snug 0, loose 0.03 (PETG).
+  Read labels carefully — the user misread which hole was first once.
+- Screw through-holes need their own clearance (`SCREW_CLEARANCE`), not the peg-fit values.
+
+## Design
+- Measuring boards from photos was off by up to 3–4 mm; caliper measurements + a 9-minute pin
+  template print got hole positions right first time.
+- Dry-fit cheap parts against real hardware; read the user's fit report carefully (a "doesn't sit
+  flush" report turned out to be spacers left off, not a design error).
+- Put `assert()`s in models for geometric requirements (e.g. "a 50 mm spool hub must pass over the
+  lip") so renders fail loudly.
+- Check mesh connectivity (`admesh` part count): a vent window once left a standoff floating.
+- When converting a third-party/chat model: extract the reusable part into `lib/`, keep the body
+  as a mesh if rebuilding needs hardware to verify, and prove the rebuild matches (volume +
+  section comparison).
+
+## Printing
+- PETG on bare glass bonds hard when cold: parts broke on removal, and it can chip glass. Remove
+  warm, or use glue stick as a release layer.
+- PETG supports weld: choose the orientation by *where* supports land (compare grams for none /
+  build-plate-only / everywhere and locate down-facing faces); keep them off functional surfaces.
+  One part's support-filled rails took ~2.5 h to clean.
+- Tall narrow parts: brim. Per-design settings go in `slice.ini`.
+
+## Platform
+- The user's host is Windows: bash scripts need Git Bash; native curl can't read `/d/...` paths
+  inside `-F file=@...`; bash `$(...)` doesn't inherit `set -e` without `inherit_errexit`; config
+  files may have CRLF. The MCP architecture removes most host-side scripting.
+- In kennel on Windows the workspace is a 9p bind mount: native file events (inotify) don't
+  arrive, so `node --watch`, Vite and chokidar miss changes. The viewer polls by default
+  (`VIEWER_WATCH=native` to opt out).

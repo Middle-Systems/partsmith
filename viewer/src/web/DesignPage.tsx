@@ -1,0 +1,204 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import type { Bed, Design, GcodeInfo, ParamValue, RenderResult } from '../shared/api.ts';
+import { api } from './api.ts';
+import { GcodeView } from './GcodeView.tsx';
+import { ModelView } from './ModelView.tsx';
+import { ParamPanel } from './ParamPanel.tsx';
+
+type RenderState =
+  | { status: 'idle' }
+  | { status: 'rendering'; since: number }
+  | { status: 'done'; result: RenderResult }
+  | { status: 'error'; messages: string[] };
+
+const DEBOUNCE_MS = 500;
+
+export function DesignPage({ name, bed, changedAt }: { name: string; bed: Bed; changedAt: number }) {
+  const [design, setDesign] = useState<Design>();
+  const [error, setError] = useState<string>();
+  const [values, setValues] = useState<Record<string, ParamValue>>({});
+  const [fresh, setFresh] = useState(false); // render the current model even without overrides
+  const [view, setView] = useState<string>('model'); // 'model' or a G-code file name
+  const [render, setRender] = useState<RenderState>({ status: 'idle' });
+  const [stlUrl, setStlUrl] = useState<string>();
+  const request = useRef(0);
+
+  useEffect(() => {
+    api.design(name).then(setDesign, (e: Error) => setError(e.message));
+  }, [name, changedAt]);
+
+  // Overrides = parameters the user moved away from the model's defaults (and that still exist).
+  const overrides = useMemo(() => {
+    const out: Record<string, ParamValue> = {};
+    for (const p of design?.params ?? []) {
+      if (p.name in values && JSON.stringify(values[p.name]) !== JSON.stringify(p.value)) out[p.name] = values[p.name];
+    }
+    return out;
+  }, [design?.params, values]);
+  const overridesKey = JSON.stringify(overrides);
+  const mainStl = design?.stls.find((s) => s.name === `${name}.stl`);
+  const useRenderer = Object.keys(overrides).length > 0 || !mainStl || fresh;
+
+  useEffect(() => {
+    if (!design) return;
+    const id = ++request.current;
+    if (!useRenderer) {
+      setStlUrl(api.outUrl(name, mainStl!.name, mainStl!.mtime));
+      setRender({ status: 'idle' });
+      return;
+    }
+    const timer = setTimeout(() => {
+      setRender({ status: 'rendering', since: Date.now() });
+      api.render(name, overrides).then(
+        (result) => {
+          if (id !== request.current || result.cancelled) return;
+          if (result.ok && result.stl) {
+            setStlUrl(result.stl);
+            setRender({ status: 'done', result });
+          } else setRender({ status: 'error', messages: result.messages });
+        },
+        (e: Error) => id === request.current && setRender({ status: 'error', messages: [e.message] }),
+      );
+    }, DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // Re-run when the model, the pipeline STL or the overrides change.
+  }, [name, design?.modelMtime, mainStl?.mtime, overridesKey, useRenderer]);
+
+  if (error) return <p className="error">{error}</p>;
+  if (!design) return <p className="empty">Loading…</p>;
+
+  const changes = Object.entries(overrides);
+  const gcodeTab = design.gcodes.find((g) => g.name === view); // undefined → model (also if the file went away)
+  return (
+    <div className="design">
+      <header>
+        <h2>{design.name}</h2>
+        <span className="badge">{design.folder}</span>
+        {design.stale && !fresh && (
+          <button className="badge warn" onClick={() => setFresh(true)} title="Render the current model.scad">
+            STL older than model.scad — render current
+          </button>
+        )}
+        <RenderStatus render={render} usingPipelineStl={!useRenderer} />
+      </header>
+
+      <section className="workbench">
+        <div className="viewport">
+          {design.gcodes.length > 0 && (
+            <div className="tabs" role="tablist">
+              <button role="tab" aria-selected={!gcodeTab} onClick={() => setView('model')}>
+                Model
+              </button>
+              {design.gcodes.map((g) => (
+                <button key={g.name} role="tab" aria-selected={gcodeTab?.name === g.name} onClick={() => setView(g.name)}>
+                  Layers{design.gcodes.length > 1 ? ` · ${g.name}` : ''}
+                </button>
+              ))}
+            </div>
+          )}
+          {gcodeTab ? (
+            <GcodeView
+              url={`/api/designs/${name}/toolpath/${gcodeTab.name}?v=${Math.round(gcodeTab.mtime)}`}
+              bed={bed}
+              fitKey={`${name}/${gcodeTab.name}`}
+            />
+          ) : (
+            <ModelView url={stlUrl} bed={bed} fitKey={name} />
+          )}
+          {render.status === 'error' && (
+            <pre className="messages error">{render.messages.join('\n') || 'Render failed'}</pre>
+          )}
+          {render.status === 'done' && render.result.messages.length > 0 && (
+            <pre className="messages">{render.result.messages.join('\n')}</pre>
+          )}
+        </div>
+        <aside className="params">
+          <ParamPanel
+            params={design.params}
+            values={values}
+            onChange={(n, v) => setValues((old) => ({ ...old, [n]: v }))}
+            onReset={() => setValues({})}
+          />
+          {changes.length > 0 && (
+            <div className="changes">
+              <p>
+                Preview only — <code>model.scad</code> is unchanged. To keep these values, give them to the
+                agent:
+              </p>
+              <pre>{changes.map(([k, v]) => `${k} = ${JSON.stringify(v)};`).join('\n')}</pre>
+              <button onClick={() => navigator.clipboard?.writeText(changes.map(([k, v]) => `${k} = ${JSON.stringify(v)};`).join('\n'))}>
+                Copy
+              </button>
+            </div>
+          )}
+        </aside>
+      </section>
+
+      <section className="details">
+        <article className="readme">
+          {design.readme ? (
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>{design.readme}</ReactMarkdown>
+          ) : (
+            <p className="empty">No design.md</p>
+          )}
+        </article>
+        <aside className="slicing">
+          <h3>Sliced</h3>
+          {design.gcodes.length === 0 && <p className="empty">Not sliced yet.</p>}
+          {design.gcodes.map((g) => (
+            <GcodeCard key={g.name} g={g} folder={design.folder} />
+          ))}
+        </aside>
+      </section>
+    </div>
+  );
+}
+
+function RenderStatus({ render, usingPipelineStl }: { render: RenderState; usingPipelineStl: boolean }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (render.status !== 'rendering') return;
+    const t = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(t);
+  }, [render.status]);
+  if (render.status === 'rendering')
+    return <span className="badge busy">Rendering… {Math.round((now - render.since) / 1000)} s</span>;
+  if (render.status === 'error') return <span className="badge error">Render failed</span>;
+  if (render.status === 'done')
+    return (
+      <span className="badge">{render.result.cached ? 'Preview (cached)' : `Preview rendered in ${render.result.seconds.toFixed(1)} s`}</span>
+    );
+  return usingPipelineStl ? <span className="badge">out/ STL</span> : null;
+}
+
+function GcodeCard({ g, folder }: { g: GcodeInfo; folder: string }) {
+  const rows: [string, string | undefined][] = [
+    ['Time', g.printTime],
+    ['Filament', g.filamentG !== undefined ? `${g.filamentG} g${g.filamentMm ? ` · ${(g.filamentMm / 1000).toFixed(2)} m` : ''}` : undefined],
+    ['Material', g.filamentType],
+    ['Layers', g.layers !== undefined ? `${g.layers}${g.layerHeight ? ` × ${g.layerHeight} mm` : ''}` : undefined],
+    ['Temps', g.nozzleC !== undefined ? `${g.nozzleC} °C nozzle · ${g.bedC ?? '?'} °C bed` : undefined],
+    ['Printer folder', folder],
+  ];
+  return (
+    <div className="gcode">
+      {g.thumbnail && <img src={g.thumbnail} alt="" />}
+      <div>
+        <strong>{g.name}</strong>
+        <dl>
+          {rows
+            .filter(([, v]) => v)
+            .map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+        </dl>
+        <small>Sliced {new Date(g.mtime).toLocaleString()}</small>
+      </div>
+    </div>
+  );
+}
