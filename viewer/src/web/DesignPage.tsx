@@ -9,7 +9,7 @@ import { ParamPanel } from './ParamPanel.tsx';
 
 type RenderState =
   | { status: 'idle' }
-  | { status: 'rendering'; since: number }
+  | { status: 'rendering'; since: number; draft?: RenderResult } // draft shown while the full render runs
   | { status: 'done'; result: RenderResult }
   | { status: 'error'; messages: string[] };
 
@@ -49,18 +49,27 @@ export function DesignPage({ name, bed, changedAt }: { name: string; bed: Bed; c
       setRender({ status: 'idle' });
       return;
     }
+    // Draft and full render run side by side; the draft shows first unless the full one wins.
     const timer = setTimeout(() => {
-      setRender({ status: 'rendering', since: Date.now() });
-      api.render(name, overrides).then(
-        (result) => {
-          if (id !== request.current || result.cancelled) return;
-          if (result.ok && result.stl) {
-            setStlUrl(result.stl);
-            setRender({ status: 'done', result });
-          } else setRender({ status: 'error', messages: result.messages });
-        },
-        (e: Error) => id === request.current && setRender({ status: 'error', messages: [e.message] }),
-      );
+      const since = Date.now();
+      let fullDone = false;
+      const failed = (e: Error) => id === request.current && setRender({ status: 'error', messages: [e.message] });
+      setRender({ status: 'rendering', since });
+      api.render(name, overrides, 'draft').then((draft) => {
+        if (id !== request.current || fullDone || draft.cancelled) return;
+        if (draft.ok && draft.stl) {
+          setStlUrl(draft.stl);
+          setRender({ status: 'rendering', since, draft });
+        } else setRender({ status: 'error', messages: draft.messages });
+      }, failed);
+      api.render(name, overrides, 'full').then((result) => {
+        if (id !== request.current || result.cancelled) return;
+        fullDone = true;
+        if (result.ok && result.stl) {
+          setStlUrl(result.stl);
+          setRender({ status: 'done', result });
+        } else setRender({ status: 'error', messages: result.messages });
+      }, failed);
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // Re-run when the model, the pipeline STL or the overrides change.
@@ -163,8 +172,16 @@ function RenderStatus({ render, usingPipelineStl }: { render: RenderState; using
     const t = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(t);
   }, [render.status]);
-  if (render.status === 'rendering')
-    return <span className="badge busy">Rendering… {Math.round((now - render.since) / 1000)} s</span>;
+  if (render.status === 'rendering') {
+    const elapsed = Math.round((now - render.since) / 1000);
+    return render.draft ? (
+      <span className="badge busy" title="Coarse circles ($fa=12, $fs=1.5); the full render replaces it">
+        Draft · full render… {elapsed} s
+      </span>
+    ) : (
+      <span className="badge busy">Rendering… {elapsed} s</span>
+    );
+  }
   if (render.status === 'error') return <span className="badge error">Render failed</span>;
   if (render.status === 'done')
     return (

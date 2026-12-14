@@ -43,12 +43,16 @@ export interface Bed {
   maxZ?: number;
 }
 
+export type RenderQuality = 'draft' | 'full';
+
 export interface RenderRequest {
   params: Record<string, ParamValue>;
+  quality?: RenderQuality; // default full
 }
 
 export interface RenderResult {
   ok: boolean;
+  quality: RenderQuality;
   stl?: string; // URL of the rendered STL
   seconds: number;
   cached: boolean;

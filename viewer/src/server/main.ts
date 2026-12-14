@@ -70,11 +70,14 @@ app.post<P & { Body: RenderRequest }>(
       body: {
         type: 'object',
         required: ['params'],
-        properties: { params: { type: 'object', maxProperties: 200 } },
+        properties: {
+          params: { type: 'object', maxProperties: 200 },
+          quality: { type: 'string', enum: ['draft', 'full'] },
+        },
       },
     },
   },
-  (req) => renderer.render(req.params.name, req.body.params),
+  (req) => renderer.render(req.params.name, req.body.params, req.body.quality),
 );
 app.get<P<{ file: string }>>('/api/designs/:name/render/:file', (req, reply) =>
   sendFile(reply, renderer.renderedPath(req.params.name, req.params.file)),
