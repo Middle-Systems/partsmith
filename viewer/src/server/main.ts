@@ -1,7 +1,9 @@
 // print-me-this viewer: watches a workshop repo's designs/ and serves the web app + API.
 //   node src/server/main.ts [--dev]
 // Env: WORKSHOP (repo root, default: the repo this viewer lives in), PORT (5173), HOST (0.0.0.0),
-//      VIEWER_WATCH=polling|native (polling: bind mounts from Windows/macOS hosts miss native events)
+//      VIEWER_WATCH=polling|native (polling: bind mounts from Windows/macOS hosts miss native events),
+//      VIEWER_CACHE (directory for slider renders; default designs/<name>/out/.viewer),
+//      OPENSCAD (binary), OPENSCAD_BACKEND (default: manifold when supported)
 import Fastify, { type FastifyReply } from 'fastify';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
@@ -19,7 +21,10 @@ const port = Number(process.env.PORT ?? 5173);
 const host = process.env.HOST ?? '0.0.0.0';
 
 const workshop = new Workshop(root);
-const renderer = new Renderer(workshop);
+const renderer = new Renderer(workshop, {
+  openscad: process.env.OPENSCAD,
+  cacheRoot: process.env.VIEWER_CACHE ? resolve(process.env.VIEWER_CACHE) : undefined,
+});
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' } });
 
 app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
@@ -50,6 +55,7 @@ type P<T = object> = { Params: { name: string } & T };
 
 app.get('/api/designs', () => workshop.list());
 app.get('/api/bed', () => workshop.bed());
+app.get('/api/info', () => renderer.info());
 app.get<P>('/api/designs/:name', (req) => workshop.get(req.params.name));
 app.get<P<{ file: string }>>('/api/designs/:name/out/:file', (req, reply) =>
   sendFile(reply, workshop.outPath(req.params.name, req.params.file)),

@@ -15,7 +15,8 @@ type RenderState =
 
 const DEBOUNCE_MS = 500;
 
-export function DesignPage({ name, bed, changedAt }: { name: string; bed: Bed; changedAt: number }) {
+// drafts: render a coarse draft alongside each full render (pointless when Manifold is fast anyway)
+export function DesignPage({ name, bed, drafts, changedAt }: { name: string; bed: Bed; drafts: boolean; changedAt: number }) {
   const [design, setDesign] = useState<Design>();
   const [error, setError] = useState<string>();
   const [values, setValues] = useState<Record<string, ParamValue>>({});
@@ -55,7 +56,7 @@ export function DesignPage({ name, bed, changedAt }: { name: string; bed: Bed; c
       let fullDone = false;
       const failed = (e: Error) => id === request.current && setRender({ status: 'error', messages: [e.message] });
       setRender({ status: 'rendering', since });
-      api.render(name, overrides, 'draft').then((draft) => {
+      if (drafts) api.render(name, overrides, 'draft').then((draft) => {
         if (id !== request.current || fullDone || draft.cancelled) return;
         if (draft.ok && draft.stl) {
           setStlUrl(draft.stl);
@@ -73,7 +74,7 @@ export function DesignPage({ name, bed, changedAt }: { name: string; bed: Bed; c
     }, DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // Re-run when the model, the pipeline STL or the overrides change.
-  }, [name, design?.modelMtime, mainStl?.mtime, overridesKey, useRenderer]);
+  }, [name, design?.modelMtime, mainStl?.mtime, overridesKey, useRenderer, drafts]);
 
   if (error) return <p className="error">{error}</p>;
   if (!design) return <p className="empty">Loading…</p>;

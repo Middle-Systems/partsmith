@@ -31,7 +31,16 @@ npm test -w viewer
 ```
 Env: `WORKSHOP` (repo to watch; default this one), `PORT`, `VIEWER_WATCH=native` to use native
 file events instead of polling (polling is the default because bind mounts from Windows/macOS
-hosts miss them).
+hosts miss them), `VIEWER_CACHE` (where slider renders go), `OPENSCAD_BACKEND`.
+
+**As a container** (e.g. on a home server), with a current OpenSCAD whose Manifold backend
+renders far faster than 2021.01's CGAL:
+```sh
+WORKSHOP_DIR=/path/to/workshop docker compose -f viewer/compose.yaml up -d --build
+```
+The repo is mounted read-only; renders live in a volume. The port is bound to 127.0.0.1 — the
+viewer has no login, so only publish it on a network you trust. Pin the base images by digest
+(see the top of `viewer/Dockerfile`).
 
 ## Your printer
 `config/slicer/default.ini` and the fit values in `lib/common.scad` are **examples** from the

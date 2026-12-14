@@ -1,0 +1,35 @@
+# Run the viewer next to your workshop repo:
+#   WORKSHOP_DIR=/path/to/workshop docker compose -f viewer/compose.yaml up -d --build
+# then open http://127.0.0.1:5173. The repo is mounted read-only: the viewer only reads designs,
+# and slider renders go to the `viewer-cache` volume.
+#
+# The viewer has no login. Keep the port on 127.0.0.1, or publish it on your LAN (e.g. for a
+# tablet) only on a network you trust — anyone who can reach it can read designs and run renders.
+name: print-me-this
+services:
+  viewer:
+    build:
+      context: ..
+      dockerfile: viewer/Dockerfile
+    image: print-me-this-viewer
+    ports:
+      - "127.0.0.1:${VIEWER_PORT:-5173}:5173"
+    volumes:
+      - ${WORKSHOP_DIR:-..}:/workshop:ro
+      - viewer-cache:/cache
+    environment:
+      # polling: bind mounts from Windows/macOS hosts deliver no native file events.
+      # On a Linux host with the repo on a local disk, `native` is cheaper.
+      VIEWER_WATCH: ${VIEWER_WATCH:-polling}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    mem_limit: 2g
+    cpus: 4
+    restart: unless-stopped
+
+volumes:
+  viewer-cache: {}

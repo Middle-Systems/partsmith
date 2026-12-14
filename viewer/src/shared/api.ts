@@ -45,6 +45,11 @@ export interface Bed {
 
 export type RenderQuality = 'draft' | 'full';
 
+export interface RendererInfo {
+  version: string; // OpenSCAD version
+  backend: string; // geometry backend passed as --backend, or "default"
+}
+
 export interface RenderRequest {
   params: Record<string, ParamValue>;
   quality?: RenderQuality; // default full

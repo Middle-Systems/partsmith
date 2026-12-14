@@ -1,14 +1,16 @@
-// Re-render a design with parameter overrides. Results go to designs/<name>/out/.viewer/<hash>.stl,
-// never over the pipeline's own out/<name>.stl, and are reused while model.scad and lib/ are
+// Re-render a design with parameter overrides. Results go to designs/<name>/out/.viewer/<hash>.stl
+// (or <VIEWER_CACHE>/<name>/ when the repo is mounted read-only), never over the pipeline's own
+// out/<name>.stl, and are reused while model.scad and lib/ are
 // unchanged. A newer request for the same design and quality cancels the one still running.
 // Drafts use OpenSCAD's default facet sizes (coarse circles): ~7x faster on the reference
 // designs, so the shape and any assert() failures show within seconds of a slider change.
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { toDefines, type ParamValue } from '../shared/customizer.ts';
-import type { RenderQuality, RenderResult } from '../shared/api.ts';
+import type { RenderQuality, RenderResult, RendererInfo } from '../shared/api.ts';
 import { BadRequest, NotFound, type Workshop } from './workshop.ts';
 
 const KEEP = 20; // cached renders per design
@@ -22,9 +24,35 @@ export class Renderer {
   private cancelled = new WeakSet<ChildProcess>();
   private workshop: Workshop;
   private openscad: string;
-  constructor(workshop: Workshop, openscad = process.env.OPENSCAD ?? 'openscad') {
+  private cacheRoot?: string;
+  private infoPromise?: Promise<RendererInfo>;
+  constructor(workshop: Workshop, opts: { openscad?: string; cacheRoot?: string } = {}) {
     this.workshop = workshop;
-    this.openscad = openscad;
+    this.openscad = opts.openscad ?? 'openscad';
+    this.cacheRoot = opts.cacheRoot;
+  }
+
+  /**
+   * OpenSCAD version and geometry backend. Builds that know `--backend` (2024.09+) render with
+   * Manifold, often 10-100x faster than CGAL; OPENSCAD_BACKEND overrides ("" = binary default).
+   */
+  info(): Promise<RendererInfo> {
+    this.infoPromise ??= (async () => {
+      const run = (arg: string) =>
+        promisify(execFile)(this.openscad, [arg], { timeout: 30_000 }).then(
+          ({ stdout, stderr }) => stdout + stderr,
+          (err: { stdout?: string; stderr?: string }) => `${err.stdout ?? ''}${err.stderr ?? ''}`,
+        );
+      const [version, help] = await Promise.all([run('--version'), run('--help')]);
+      const env = process.env.OPENSCAD_BACKEND;
+      const backend = env !== undefined ? env : help.includes('--backend') ? 'manifold' : '';
+      return { version: /version\s+(\S+)/i.exec(version)?.[1] ?? 'unknown', backend: backend || 'default' };
+    })();
+    return this.infoPromise;
+  }
+
+  private cacheDir(name: string): string {
+    return this.cacheRoot ? join(this.cacheRoot, name) : join(this.workshop.designDir(name), 'out', CACHE_DIR);
   }
 
   async render(name: string, params: Record<string, ParamValue>, quality: RenderQuality = 'full'): Promise<RenderResult> {
@@ -38,9 +66,10 @@ export class Renderer {
     } catch (err) {
       throw new BadRequest((err as Error).message);
     }
-    const cache = join(dir, 'out', CACHE_DIR);
+    const cache = this.cacheDir(name);
+    const info = await this.info();
     const key = createHash('sha256')
-      .update(JSON.stringify([defines, await this.inputsVersion(dir)]))
+      .update(JSON.stringify([defines, info, await this.inputsVersion(dir)]))
       .digest('hex')
       .slice(0, 16);
     const stl = join(cache, `${key}.stl`);
@@ -57,7 +86,13 @@ export class Renderer {
     }
     await mkdir(cache, { recursive: true });
     const tmp = join(cache, `${key}.${process.pid}.${Date.now()}.tmp.stl`);
-    const { code, cancelled, output } = await this.run(slot, [...defines, '-o', tmp, src]);
+    const { code, cancelled, output } = await this.run(slot, [
+      ...(info.backend === 'default' ? [] : [`--backend=${info.backend}`]),
+      ...defines,
+      '-o',
+      tmp,
+      src,
+    ]);
     const seconds = (Date.now() - started) / 1000;
     const messages = output.split(/\r?\n/).filter((l) => /^(ECHO|WARNING|ERROR|TRACE):|assert/i.test(l));
 
@@ -73,7 +108,7 @@ export class Renderer {
 
   renderedPath(name: string, file: string): string {
     if (!/^[0-9a-f]{16}\.stl$/.test(file)) throw new NotFound('no such render');
-    return join(this.workshop.designDir(name), 'out', CACHE_DIR, file);
+    return join(this.cacheDir(name), file);
   }
 
   private run(slot: string, args: string[]) {

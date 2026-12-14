@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Bed, DesignSummary } from '../shared/api.ts';
+import type { Bed, DesignSummary, RendererInfo } from '../shared/api.ts';
 import { api, useServerEvents } from './api.ts';
 import { DesignPage } from './DesignPage.tsx';
 
@@ -17,6 +17,7 @@ function useHashDesign(): string | undefined {
 export function App() {
   const [designs, setDesigns] = useState<DesignSummary[]>();
   const [bed, setBed] = useState<Bed>({ x: 220, y: 220 });
+  const [info, setInfo] = useState<RendererInfo>();
   const [error, setError] = useState<string>();
   const [changed, setChanged] = useState<{ design: string; at: number }>();
   const selected = useHashDesign();
@@ -26,6 +27,9 @@ export function App() {
     api.bed().then(setBed, () => {});
   }, []);
   useEffect(refresh, [refresh]);
+  useEffect(() => {
+    api.info().then(setInfo, () => {});
+  }, []);
 
   useServerEvents((e) => {
     if (e.type === 'designs') refresh();
@@ -60,10 +64,21 @@ export function App() {
             </li>
           ))}
         </ul>
+        {info && (
+          <p className="engine" title="Geometry backend used for slider renders">
+            OpenSCAD {info.version} · {info.backend === 'default' ? 'CGAL' : info.backend}
+          </p>
+        )}
       </nav>
       <main>
         {selected ? (
-          <DesignPage key={selected} name={selected} bed={bed} changedAt={changed?.design === selected ? changed.at : 0} />
+          <DesignPage
+            key={selected}
+            name={selected}
+            bed={bed}
+            drafts={info?.backend !== 'manifold'}
+            changedAt={changed?.design === selected ? changed.at : 0}
+          />
         ) : (
           <p className="empty">Pick a design.</p>
         )}

@@ -114,3 +114,4 @@ main { padding: 16px 20px; min-width: 0; }
 .legend input { margin: 0; accent-color: var(--accent); }
 .overlay .hint { opacity: 0.6; }
 .support-note { color: #4cdc6a; font-style: normal; }
+.sidebar .engine { color: var(--muted); font-size: 11px; margin: 14px 16px 0; }

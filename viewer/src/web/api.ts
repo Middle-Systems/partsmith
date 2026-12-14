@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { Bed, Design, DesignSummary, ParamValue, RenderQuality, RenderResult, ServerEvent } from '../shared/api.ts';
+import type { Bed, Design, DesignSummary, ParamValue, RenderQuality, RenderResult, RendererInfo, ServerEvent } from '../shared/api.ts';
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -13,6 +13,7 @@ export const api = {
   designs: () => fetch('/api/designs').then(json<DesignSummary[]>),
   design: (name: string) => fetch(`/api/designs/${name}`).then(json<Design>),
   bed: () => fetch('/api/bed').then(json<Bed>),
+  info: () => fetch('/api/info').then(json<RendererInfo>),
   render: (name: string, params: Record<string, ParamValue>, quality: RenderQuality) =>
     fetch(`/api/designs/${name}/render`, {
       method: 'POST',
