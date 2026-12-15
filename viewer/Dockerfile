@@ -18,6 +18,8 @@ COPY package.json package-lock.json ./
 COPY viewer/package.json viewer/
 RUN npm ci -w viewer --no-audit --no-fund
 COPY viewer/ viewer/
+# Shared with the printer bridge (the web app uses the Moonraker status helpers too).
+COPY bridge/src/moonraker.ts bridge/src/guard.ts bridge/src/
 RUN npm run build -w viewer
 
 # --- Production dependencies only ----------------------------------------------------------------
