@@ -15,7 +15,8 @@ bridge with a client certificate and (b) prints to start only from an approval c
   to the bridge.
 - **What the agent can do there:** Look (status, files, history, camera), Prepare (upload, only
   files that are sliced, within `MAX_NOZZLE_C` / `MAX_BED_C` and free of configuration/firmware
-  commands), Stop (pause, cancel — always, immediately). It cannot start, heat or resume; raw
+  commands), Stop (pause, cancel, emergency stop — always; answer within seconds, and pause/cancel
+  say when Klipper has queued them behind a temperature wait). It cannot start, heat or resume; raw
   G-code, `printer.cfg`, firmware and deletes don't exist in the bridge.
 - **Prints are started by the user, from the viewer.** The agent asks with
   `make request-print NAME=<design>`: the G-code is uploaded through the bridge and a request

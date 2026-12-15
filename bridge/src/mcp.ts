@@ -13,7 +13,10 @@ const INSTRUCTIONS = `Printer bridge for a Klipper/Moonraker 3D printer.
   the printer's temperature limits, or contain configuration/firmware commands.
 - You cannot start, heat or resume. To ask for a print, run \`make request-print NAME=<design>\`:
   it uploads the G-code and shows the user a card in the viewer; the user starts the print there.
-- pause_print and cancel_print always work immediately — use them if something looks wrong.`;
+- pause_print and cancel_print always answer within seconds. During a temperature wait (heat-up)
+  Klipper queues them until the wait ends — the answer says so. If something is clearly wrong and
+  can't wait (smoke, a crash, a runaway heater), emergency_stop turns heaters and motors off at once;
+  the user then has to restart Klipper. Never use it as a routine cancel.`;
 
 export function buildMcpServer(bridge: Bridge, client: Client): McpServer {
   const server = new McpServer({ name: 'print-me-this-printer-bridge', version: '0.2.0' }, { instructions: INSTRUCTIONS });
@@ -54,15 +57,24 @@ export function buildMcpServer(bridge: Bridge, client: Client): McpServer {
     return { content: [{ type: 'image', data: shot.data.toString('base64'), mimeType: shot.mimeType }] };
   });
 
-  // Stop: always allowed, immediately
-  tool('pause_print', 'Pause the current print now.', {}, { idempotentHint: true }, async () => {
-    await bridge.pause(who);
-    return 'paused';
-  });
-  tool('cancel_print', 'Cancel the current print now.', {}, { destructiveHint: true }, async () => {
-    await bridge.cancel(who);
-    return 'cancelled';
-  });
+  // Stop: always allowed, never hangs
+  const stopText = (r: { message: string }) => ({ content: [{ type: 'text' as const, text: r.message }] });
+  tool('pause_print', 'Pause the current print. Answers within seconds; queued during a heat-up wait.', {}, { idempotentHint: true }, async () =>
+    stopText(await bridge.stop('pause', who)),
+  );
+  tool('cancel_print', 'Cancel the current print. Answers within seconds; queued during a heat-up wait.', {}, { destructiveHint: true }, async () =>
+    stopText(await bridge.stop('cancel', who)),
+  );
+  tool(
+    'emergency_stop',
+    'Klipper emergency stop: heaters and motors off immediately, even during a heat-up wait. Only when something is clearly wrong and cannot wait; the user must then restart Klipper (FIRMWARE_RESTART).',
+    {},
+    { destructiveHint: true },
+    async () => {
+      await bridge.emergencyStop(who);
+      return { content: [{ type: 'text', text: 'Emergency stop sent: heaters and motors are off. Tell the user; Klipper needs FIRMWARE_RESTART before the next print.' }] };
+    },
+  );
 
   return server;
 }

@@ -32,7 +32,8 @@ idea ──► designs/<name>/design.md ──► model.scad ──► out/*.stl
 - With the printer bridge (`bridge/`, decision 0005): ask for a print with
   `make request-print NAME=<design> REASON="..."`; the user starts it from the viewer. Never try to
   start, heat or reach the printer another way. `pause_print` / `cancel_print` are always
-  available — use them the moment something looks wrong.
+  available — use them the moment something looks wrong (during heat-up they queue until the
+  wait ends). `emergency_stop` only when it can't wait; the user then restarts Klipper.
 - Ask which filament is loaded before slicing for a print.
 - Respect the printer's hard limits (nozzle/bed max) — `slice.sh` rejects G-code above
   `MAX_NOZZLE_C` / `MAX_BED_C`; set them for the printer in use.

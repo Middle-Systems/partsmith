@@ -51,4 +51,5 @@
 - Cancel/pause wait behind Klipper temperature waits: during the start G-code's `M190`/`M109`
   Klipper processes no new commands, so Moonraker's cancel only took effect once the bed reached
   its target (first real print through the bridge, 2026-12-15; the bridge call timed out). Only
-  emergency stop (`M112`) bypasses that. "Stop never waits" needs the bridge to handle this.
+  emergency stop (`M112`) bypasses that. Now pause/cancel answer within 5 s ("queued: waiting for
+  the bed to reach 70 °C") and still apply later; `emergency_stop` (and the viewer's button) cut through.

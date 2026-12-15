@@ -142,3 +142,5 @@ button.danger { border-color: #6b2e2b; color: var(--error); }
 .approval-card .actions { display: flex; gap: 8px; }
 .approval-card button.approve { background: #2f6f4f; border-color: #3d8a63; }
 .approvals .recent { list-style: none; margin: 4px 0; padding: 0; font-size: 13px; color: var(--muted); }
+button.estop { background: #8f1f1a; border-color: #b8322b; color: #fff; font-weight: 600; }
+.printer-line .notice { flex-basis: 100%; color: var(--warn); }

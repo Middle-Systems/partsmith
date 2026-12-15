@@ -22,7 +22,8 @@ export const api = {
   printRequests: () => fetch('/api/print-requests').then(json<PrintRequest[]>),
   decide: (r: PrintRequest, action: 'approve' | 'deny', bedClear = false) =>
     post<PrintRequest>(`/api/designs/${r.design}/print-request`, { key: r.key, action, bedClear }),
-  printerAction: (action: 'pause' | 'cancel') => post<{ ok: boolean }>(`/api/printer/${action}`, {}),
+  printerAction: (action: 'pause' | 'cancel' | 'emergency-stop') =>
+    post<{ done: boolean; message: string }>(`/api/printer/${action}`, {}),
   render: (name: string, params: Record<string, ParamValue>, quality: RenderQuality) =>
     post<RenderResult>(`/api/designs/${name}/render`, { params, quality }),
   outUrl: (name: string, file: string, mtime: number) => `/api/designs/${name}/out/${file}?v=${Math.round(mtime)}`,

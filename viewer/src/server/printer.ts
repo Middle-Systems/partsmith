@@ -8,7 +8,7 @@
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkGcode, type Limits } from '../../../bridge/src/guard.ts';
-import { Moonraker, type PrinterStatus } from '../../../bridge/src/moonraker.ts';
+import { Moonraker, type PrinterStatus, type StopResult } from '../../../bridge/src/moonraker.ts';
 import type { PrintRequest } from '../shared/api.ts';
 import { BadRequest, NotFound, type Workshop } from './workshop.ts';
 
@@ -41,11 +41,14 @@ export class Printer {
     return this.moonraker?.status();
   }
 
-  async pause() {
-    await this.require().pause();
+  /** Answers within seconds; queued (with the reason) while Klipper is in a temperature wait. */
+  stop(action: 'pause' | 'cancel'): Promise<StopResult> {
+    return this.require().stop(action);
   }
-  async cancel() {
-    await this.require().cancel();
+  /** Heaters and motors off at once; Klipper then needs FIRMWARE_RESTART. */
+  async emergencyStop(): Promise<StopResult> {
+    await this.require().emergencyStop();
+    return { done: true, message: 'Emergency stop: heaters and motors off. Restart Klipper (FIRMWARE_RESTART) before printing again.' };
   }
 
   /** The design's request, if any, with the user's decision on it. */

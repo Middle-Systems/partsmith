@@ -44,7 +44,7 @@ before(async () => {
     clients.add({ name, fingerprint: certs[name].fingerprint, notAfter: certs[name].notAfter, issued: '' });
   }
   clients.remove('revoked');
-  const bridge = new Bridge(new Moonraker(fake.url), { maxNozzleC: 240, maxBedC: 110 }, new Audit(join(dir, 'audit.jsonl')));
+  const bridge = new Bridge(new Moonraker(fake.url, undefined, { stopWaitMs: 300 }), { maxNozzleC: 240, maxBedC: 110 }, new Audit(join(dir, 'audit.jsonl')));
   app = await createServer({ bridge, clients, tls: { key: server.key, cert: server.cert, ca: ca.cert } });
   app.log.level = 'silent';
   await app.listen({ port: 0, host: '127.0.0.1' });
@@ -90,14 +90,39 @@ test('MCP: Look and Stop only — the agent has no way to start, heat or resume'
     }),
   );
   const tools = (await agent.listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(tools, ['camera_snapshot', 'cancel_print', 'list_files', 'pause_print', 'print_history', 'printer_status']);
+  assert.deepEqual(tools, ['camera_snapshot', 'cancel_print', 'emergency_stop', 'list_files', 'pause_print', 'print_history', 'printer_status']);
   assert.match(text(await agent.callTool({ name: 'printer_status', arguments: {} })), /"job": "standby"/);
 
   fake.state.job = 'printing';
-  await agent.callTool({ name: 'pause_print', arguments: {} });
+  assert.equal(text(await agent.callTool({ name: 'pause_print', arguments: {} })), 'paused');
   assert.equal(fake.state.job, 'paused');
-  await agent.callTool({ name: 'cancel_print', arguments: {} });
+  assert.equal(text(await agent.callTool({ name: 'cancel_print', arguments: {} })), 'cancelled');
   assert.equal(fake.state.job, 'cancelled');
   assert.ok(!fake.state.calls.some((c) => c.startsWith('start') || c.startsWith('script') || c === 'resume'));
+  await agent.close();
+});
+
+test('stops never hang: queued during a heat-up wait, then applied; emergency stop cuts through', async () => {
+  const f = as('agent');
+  const agent = new McpClient({ name: 'test', version: '0' });
+  await agent.connect(
+    new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+      fetch: ((url: string | URL, init?: RequestInit) => f(new URL(url).pathname, init as never)) as never,
+    }),
+  );
+  // Klipper in M190: bed heating towards 70 °C, commands queue for 1.5 s.
+  Object.assign(fake.state, { job: 'printing', bedTarget: 70, stopDelayMs: 1500 });
+  const t0 = Date.now();
+  const answer = text(await agent.callTool({ name: 'cancel_print', arguments: {} }));
+  assert.ok(Date.now() - t0 < 1200, 'answered before Klipper acted');
+  assert.match(answer, /cancel queued: Klipper is waiting for the bed to reach 70 °C \(now 21 °C\)/);
+  assert.equal(fake.state.job, 'printing');
+  await new Promise((r) => setTimeout(r, 1600));
+  assert.equal(fake.state.job, 'cancelled', 'the queued cancel still took effect');
+
+  Object.assign(fake.state, { job: 'printing', stopDelayMs: 0 });
+  assert.match(text(await agent.callTool({ name: 'emergency_stop', arguments: {} })), /FIRMWARE_RESTART/);
+  assert.equal(fake.state.klippy, 'shutdown');
+  assert.equal(fake.state.bedTarget, 0);
   await agent.close();
 });

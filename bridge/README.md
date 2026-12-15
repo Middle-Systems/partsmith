@@ -9,7 +9,7 @@ Why and how: [decision 0005](../docs/decisions/0005-printer-bridge-and-print-req
 |------|-----------|------|
 | Look | `printer_status`, `list_files`, `print_history`, `camera_snapshot` | always |
 | Prepare | `PUT /agent/files/<folder>/<name>.gcode` (`make publish` / `make request-print` in bridge mode) | guarded: sliced, within temperature limits, no config/firmware commands |
-| Stop | `pause_print`, `cancel_print` | always, immediately |
+| Stop | `pause_print`, `cancel_print`, `emergency_stop` | always; answers within seconds (queued during a heat-up wait — emergency stop isn't) |
 | Start / heat / resume | — | the user, from the viewer's print-request card |
 | Never | raw G-code, `printer.cfg`, firmware, deletes | not implemented |
 

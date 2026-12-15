@@ -1,13 +1,13 @@
 // What the agent may do on the printer (docs/architecture.md, decision 0005):
 //   Look     status, files, history, camera            always
 //   Prepare  upload                                     guarded and logged
-//   Stop     pause, cancel                              always — stopping never waits for a human
+//   Stop     pause, cancel, emergency stop              always — stopping never waits for a human
 // Starting, heating and resuming are not here: the user does those from the viewer. Raw G-code,
 // printer.cfg, firmware and deletes are not implemented at all. Every rule lives in code, not in
 // prompts; callers pass the verified client name for the audit log.
 import type { Audit } from './audit.ts';
 import { checkGcode, type GuardResult, type Limits } from './guard.ts';
-import type { Moonraker } from './moonraker.ts';
+import type { Moonraker, StopResult } from './moonraker.ts';
 
 export class BridgeError extends Error {
   readonly statusCode: number;
@@ -62,13 +62,20 @@ export class Bridge {
     return guard;
   }
 
-  // --- Stop: always allowed ---------------------------------------------------------------------
-  async pause(who: string) {
-    this.audit.log({ who, action: 'pause' });
-    await this.printer.pause();
+  // --- Stop: always allowed, never hangs ----------------------------------------------------------
+  /** Returns within seconds; if Klipper is mid temperature-wait the stop is queued (see Moonraker.stop). */
+  async stop(action: 'pause' | 'cancel', who: string): Promise<StopResult> {
+    this.audit.log({ who, action });
+    const result = await this.printer.stop(action, (err) =>
+      this.audit.log({ who, action: `${action}_settled`, ok: !err, ...(err ? { error: err.message } : {}) }),
+    );
+    if (!result.done) this.audit.log({ who, action: `${action}_queued`, message: result.message });
+    return result;
   }
-  async cancel(who: string) {
-    this.audit.log({ who, action: 'cancel' });
-    await this.printer.cancel();
+
+  /** Heaters and motors off at once, even during a temperature wait. Klipper then needs FIRMWARE_RESTART. */
+  async emergencyStop(who: string) {
+    this.audit.log({ who, action: 'emergency_stop' });
+    await this.printer.emergencyStop();
   }
 }

@@ -11,10 +11,11 @@ export interface FakeState {
   calls: string[]; // "POST /printer/print/start filename=..." etc.
   extruderTarget: number;
   bedTarget: number;
+  stopDelayMs: number; // simulate Klipper busy in a temperature wait: pause/cancel answer late
 }
 
 export async function startFakeMoonraker(port = 0) {
-  const state: FakeState = { klippy: 'ready', job: 'standby', files: new Map(), calls: [], extruderTarget: 0, bedTarget: 0 };
+  const state: FakeState = { klippy: 'ready', job: 'standby', files: new Map(), calls: [], extruderTarget: 0, bedTarget: 0, stopDelayMs: 0 };
   const app = Fastify();
   app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer', bodyLimit: 256 * 1024 * 1024 }, (_req, body, done) => done(null, body));
 
@@ -65,12 +66,20 @@ export async function startFakeMoonraker(port = 0) {
     return { result: 'ok' };
   });
   for (const action of ['pause', 'resume', 'cancel'] as const) {
-    app.post(`/printer/print/${action}`, () => {
+    app.post(`/printer/print/${action}`, async () => {
+      if (action !== 'resume' && state.stopDelayMs) await new Promise((r) => setTimeout(r, state.stopDelayMs));
       state.calls.push(action);
       state.job = action === 'pause' ? 'paused' : action === 'resume' ? 'printing' : 'cancelled';
       return { result: 'ok' };
     });
   }
+  app.post('/printer/emergency_stop', () => {
+    state.calls.push('emergency_stop');
+    state.klippy = 'shutdown';
+    state.extruderTarget = 0;
+    state.bedTarget = 0;
+    return { result: 'ok' };
+  });
   app.post('/printer/gcode/script', (req) => {
     const script = (req.query as { script: string }).script;
     state.calls.push(`script ${script}`);

@@ -9,6 +9,7 @@ export function PrinterPanel({ configured, changedAt }: { configured: boolean; c
   const [status, setStatus] = useState<PrinterStatus>();
   const [requests, setRequests] = useState<PrintRequest[]>([]);
   const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>(); // e.g. "cancel queued: Klipper is waiting for the bed…"
 
   const refresh = useCallback(() => {
     api.printRequests().then(setRequests, () => {});
@@ -22,8 +23,18 @@ export function PrinterPanel({ configured, changedAt }: { configured: boolean; c
     return () => clearInterval(t);
   }, [configured, refresh]);
 
-  const act = (action: 'pause' | 'cancel') =>
-    api.printerAction(action).then(refresh, (e: Error) => setError(e.message));
+  const act = (action: 'pause' | 'cancel' | 'emergency-stop') => {
+    setError(undefined);
+    api.printerAction(action).then(
+      (r) => {
+        setNotice(r.done && action !== 'emergency-stop' ? undefined : r.message);
+        refresh();
+      },
+      (e: Error) => setError(e.message),
+    );
+  };
+  // Anything that can heat or move is worth an emergency stop button.
+  const live = status && status.klippy === 'ready' && (['printing', 'paused'].includes(status.job) || status.bed.target > 0 || status.extruder.target > 0);
 
   if (!configured && requests.length === 0) return null;
   return (
@@ -32,14 +43,27 @@ export function PrinterPanel({ configured, changedAt }: { configured: boolean; c
         <div className="printer-line">
           <strong>Printer</strong>
           {status ? <PrinterLine status={status} /> : <span className="error">not reachable</span>}
-          {status && ['printing', 'paused'].includes(status.job) && (
-            <span className="stop">
-              {status.job === 'printing' && <button onClick={() => act('pause')}>Pause</button>}
+          <span className="stop">
+            {status && status.job === 'printing' && <button onClick={() => act('pause')}>Pause</button>}
+            {status && ['printing', 'paused'].includes(status.job) && (
               <button className="danger" onClick={() => confirm('Cancel the current print?') && act('cancel')}>
                 Cancel print
               </button>
-            </span>
-          )}
+            )}
+            {live && (
+              <button
+                className="estop"
+                title="Heaters and motors off immediately, even during heat-up. Klipper then needs a restart."
+                onClick={() =>
+                  confirm('Emergency stop? Heaters and motors go off at once; Klipper needs FIRMWARE_RESTART afterwards.') &&
+                  act('emergency-stop')
+                }
+              >
+                Emergency stop
+              </button>
+            )}
+          </span>
+          {notice && <span className="notice">{notice}</span>}
           {error && <span className="error">{error}</span>}
         </div>
       )}

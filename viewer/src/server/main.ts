@@ -120,10 +120,11 @@ app.post<P & { Body: { key: string; action: 'approve' | 'deny'; bedClear?: boole
   },
 );
 app.post<{ Params: { action: string } }>('/api/printer/:action', async (req) => {
-  if (req.params.action === 'pause') await printer.pause();
-  else if (req.params.action === 'cancel') await printer.cancel();
-  else throw new BadRequest('pause or cancel');
-  return { ok: true };
+  const { action } = req.params;
+  req.log.info({ action }, 'printer stop');
+  if (action === 'pause' || action === 'cancel') return printer.stop(action);
+  if (action === 'emergency-stop') return printer.emergencyStop();
+  throw new BadRequest('pause, cancel or emergency-stop');
 });
 app.get<P>('/api/designs/:name', (req) => workshop.get(req.params.name));
 app.get<P<{ file: string }>>('/api/designs/:name/out/:file', (req, reply) =>

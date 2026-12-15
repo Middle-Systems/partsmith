@@ -12,6 +12,11 @@ export interface PrinterStatus {
   message?: string;
 }
 
+export interface StopResult {
+  done: boolean; // false: queued — Klipper hasn't processed it yet
+  message: string;
+}
+
 export interface PrinterFile {
   path: string;
   size: number;
@@ -21,9 +26,11 @@ export interface PrinterFile {
 export class Moonraker {
   readonly url: string;
   private apiKey?: string;
-  constructor(url: string, apiKey?: string) {
+  private stopWaitMs: number;
+  constructor(url: string, apiKey?: string, opts: { stopWaitMs?: number } = {}) {
     this.url = url.replace(/\/$/, '');
     this.apiKey = apiKey || undefined;
+    this.stopWaitMs = opts.stopWaitMs ?? 5000;
   }
 
   async status(): Promise<PrinterStatus> {
@@ -68,14 +75,37 @@ export class Moonraker {
   async start(path: string) {
     await this.json('POST', `/printer/print/start?filename=${encodeURIComponent(path)}`);
   }
-  async pause() {
-    await this.json('POST', '/printer/print/pause');
-  }
   async resume() {
     await this.json('POST', '/printer/print/resume');
   }
-  async cancel() {
-    await this.json('POST', '/printer/print/cancel');
+
+  /**
+   * Pause or cancel. Klipper only takes new commands between G-code commands, so during a
+   * temperature wait (the start G-code's M190/M109) these queue until the wait ends. Rather than
+   * hang, wait briefly and then report "queued" with what Klipper is waiting for; the request stays
+   * open and `settled` fires when Klipper has acted (or failed).
+   */
+  async stop(action: 'pause' | 'cancel', settled?: (err?: Error) => void): Promise<StopResult> {
+    const request = this.json('POST', `/printer/print/${action}`, 30 * 60_000);
+    request.then(() => settled?.(), (err: Error) => settled?.(err));
+    const first = await Promise.race([
+      request.then(() => 'done' as const),
+      new Promise<'pending'>((r) => setTimeout(() => r('pending'), this.stopWaitMs).unref()),
+    ]);
+    if (first === 'done') return { done: true, message: action === 'pause' ? 'paused' : 'cancelled' };
+    const status = await this.status().catch(() => undefined);
+    const why = status ? waitingFor(status) : undefined;
+    return {
+      done: false,
+      message:
+        `${action} queued: ${why ?? 'Klipper is busy'}. It takes effect as soon as Klipper processes ` +
+        'commands again; use emergency stop if it cannot wait.',
+    };
+  }
+
+  /** Klipper emergency stop: heaters and motors off at once, bypassing the G-code queue. */
+  async emergencyStop() {
+    await this.json('POST', '/printer/emergency_stop');
   }
 
   /** Internal only (preheat). Never reachable with caller-supplied text. */
@@ -106,12 +136,12 @@ export class Moonraker {
     return { data: Buffer.from(await res.arrayBuffer()), mimeType: res.headers.get('content-type') ?? 'image/jpeg' };
   }
 
-  private async request(method: string, path: string, body?: FormData): Promise<Response> {
+  private async request(method: string, path: string, body?: FormData, timeoutMs = 120_000): Promise<Response> {
     const res = await fetch(this.url + path, {
       method,
       body,
       headers: this.apiKey ? { 'X-Api-Key': this.apiKey } : {},
-      signal: AbortSignal.timeout(120_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
@@ -120,9 +150,19 @@ export class Moonraker {
     return res;
   }
 
-  private async json(method: string, path: string): Promise<any> {
-    return ((await (await this.request(method, path)).json()) as { result: unknown }).result;
+  private async json(method: string, path: string, timeoutMs?: number): Promise<any> {
+    return ((await (await this.request(method, path, undefined, timeoutMs)).json()) as { result: unknown }).result;
   }
+}
+
+/** What a temperature wait is holding Klipper on, if anything ("the bed to reach 70 °C (now 60)"). */
+export function waitingFor(s: PrinterStatus): string | undefined {
+  for (const [name, h] of [['the bed', s.bed], ['the nozzle', s.extruder]] as const) {
+    if (h.target > 0 && h.temp < h.target - 2) {
+      return `Klipper is waiting for ${name} to reach ${h.target.toFixed(0)} °C (now ${h.temp.toFixed(0)} °C)`;
+    }
+  }
+  return undefined;
 }
 
 function encodePath(path: string) {
