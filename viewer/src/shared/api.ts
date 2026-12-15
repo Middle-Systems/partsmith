@@ -1,7 +1,8 @@
 // Shapes exchanged between the viewer's server and web app.
 import type { Param, ParamValue } from './customizer.ts';
+import type { PrinterStatus } from '../../../bridge/src/moonraker.ts';
 
-export type { Param, ParamValue };
+export type { Param, ParamValue, PrinterStatus };
 
 export interface DesignSummary {
   name: string;
@@ -54,19 +55,34 @@ export interface ViewerInfo extends RendererInfo {
   printer: boolean; // a printer is configured: print requests can be approved here
 }
 
-/** designs/<name>/out/print-request.json, written by `make request-print`, plus the decision. */
+export type QueueStatus = 'requested' | 'queued' | 'started' | 'dismissed';
+
+/** A print request (designs/<name>/out/print-request.json, from `make request-print`) in the queue. */
 export interface PrintRequest {
   design: string;
   key: string; // identifies this request (design, file hash, time)
+  status: QueueStatus;
   file: string; // path on the printer
   local?: string; // the G-code file in out/
   sha256: string;
   reason?: string;
   requestedAt: string;
-  decision?: 'approved' | 'denied';
-  decidedAt?: string;
-  ok?: boolean; // for approvals: did the print start
-  result?: string;
+  order?: number; // position in the queue
+  updatedAt?: string;
+  ok?: boolean; // last start attempt
+  result?: string; // what happened on the last start attempt
+}
+
+export interface Queue {
+  requested: PrintRequest[]; // waiting for the user to accept or dismiss
+  queued: PrintRequest[]; // accepted, in order
+  recent: PrintRequest[]; // started or dismissed, newest first
+}
+
+export interface ActivePrint {
+  configured: boolean;
+  status?: PrinterStatus;
+  request?: PrintRequest; // the queue entry the current file was started from, if any
 }
 
 export interface RenderRequest {
@@ -85,5 +101,6 @@ export interface RenderResult {
 }
 
 export type ServerEvent =
+  | { type: 'queue' } // the queue changed (a decision, or a new request file)
   | { type: 'changed'; design: string }
   | { type: 'designs' }; // a design was added or removed

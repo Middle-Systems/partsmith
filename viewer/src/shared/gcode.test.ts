@@ -26,7 +26,7 @@ G1 X10 Y20 E0.5
 `);
   assert.deepEqual(tp.types, ['Unknown', 'Custom', 'External perimeter', 'Solid infill']);
   assert.equal(tp.typeIds.length, 4);
-  assert.deepEqual(tp.layers, [
+  assert.deepEqual(tp.layers.map(({ z, start, end }) => ({ z, start, end })), [
     { z: 0.2, start: 0, end: 3 }, // the purge joins the first layer
     { z: 0.4, start: 3, end: 4 },
   ]);
@@ -57,6 +57,14 @@ G1 X3 E1.2
   assert.deepEqual(tp.layers.map((l) => [l.z, l.start, l.end]), [[0.3, 0, 1], [0.6, 1, 4]]);
   assert.deepEqual([...tp.positions.slice(12, 18)].map((v) => Math.round(v * 10) / 10), [0, 5, 0.6, 0, 3, 0.6]);
   assert.deepEqual(tp.extruded.map((v) => Math.round(v * 10) / 10), [2.2]);
+});
+
+test('layer offsets map the printer\'s file position to a layer', () => {
+  const text = 'M83\n;LAYER_CHANGE\n;Z:0.2\nG1 X1 Y1 Z0.2\nG1 X5 E1\n;LAYER_CHANGE\n;Z:0.4\nG1 Z0.4\nG1 X1 E1\n';
+  const tp = parseToolpath(text);
+  assert.equal(tp.length, text.length);
+  assert.equal(text.slice(tp.layers[0].offset).split('\n')[0], 'G1 X5 E1');
+  assert.equal(text.slice(tp.layers[1].offset).split('\n')[0], 'G1 X1 E1');
 });
 
 test('wire format round trip', () => {

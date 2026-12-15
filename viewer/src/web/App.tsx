@@ -1,90 +1,192 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Bed, DesignSummary, ViewerInfo } from '../shared/api.ts';
+import type { ActivePrint, Bed, DesignSummary, Queue, ViewerInfo } from '../shared/api.ts';
+import { waitingFor } from '../../../bridge/src/moonraker.ts';
 import { api, useServerEvents } from './api.ts';
-import { PrinterPanel } from './PrinterPanel.tsx';
 import { DesignPage } from './DesignPage.tsx';
+import { HomePage } from './HomePage.tsx';
+import { PrintPage } from './PrintPage.tsx';
+import { QueuePage } from './QueuePage.tsx';
 
-function useHashDesign(): string | undefined {
-  const read = () => /^#\/d\/([a-z0-9-]+)$/.exec(location.hash)?.[1];
-  const [name, setName] = useState(read);
+export type Route = { page: 'home' } | { page: 'print' } | { page: 'queue' } | { page: 'design'; name: string };
+
+function readRoute(): Route {
+  const h = location.hash;
+  if (h === '#/print') return { page: 'print' };
+  if (h === '#/queue') return { page: 'queue' };
+  const d = /^#\/d\/([a-z0-9-]+)$/.exec(h);
+  return d ? { page: 'design', name: d[1] } : { page: 'home' };
+}
+
+function useRoute(): Route {
+  const [route, setRoute] = useState(readRoute);
   useEffect(() => {
-    const onHash = () => setName(read());
+    const onHash = () => setRoute(readRoute());
     addEventListener('hashchange', onHash);
     return () => removeEventListener('hashchange', onHash);
   }, []);
-  return name;
+  return route;
 }
 
+const EMPTY_QUEUE: Queue = { requested: [], queued: [], recent: [] };
+
 export function App() {
+  const route = useRoute();
   const [designs, setDesigns] = useState<DesignSummary[]>();
   const [bed, setBed] = useState<Bed>({ x: 220, y: 220 });
   const [info, setInfo] = useState<ViewerInfo>();
+  const [print, setPrint] = useState<ActivePrint>();
+  const [queue, setQueue] = useState<Queue>(EMPTY_QUEUE);
   const [error, setError] = useState<string>();
   const [changed, setChanged] = useState<{ design: string; at: number }>();
-  const selected = useHashDesign();
 
-  const refresh = useCallback(() => {
+  const refreshDesigns = useCallback(() => {
     api.designs().then(setDesigns, (e: Error) => setError(e.message));
     api.bed().then(setBed, () => {});
   }, []);
-  useEffect(refresh, [refresh]);
+  const refreshQueue = useCallback(() => api.queue().then(setQueue, () => {}), []);
+  const refreshPrint = useCallback(() => api.printer().then(setPrint, () => setPrint(undefined)), []);
+
   useEffect(() => {
+    refreshDesigns();
+    refreshQueue();
     api.info().then(setInfo, () => {});
-  }, []);
+  }, [refreshDesigns, refreshQueue]);
+
+  // The printer has no push channel to the viewer: poll, faster while something is happening.
+  const busy = print?.status && ['printing', 'paused'].includes(print.status.job);
+  useEffect(() => {
+    if (info && !info.printer) return;
+    refreshPrint();
+    const t = setInterval(refreshPrint, busy ? 2000 : 5000);
+    return () => clearInterval(t);
+  }, [info, busy, refreshPrint]);
 
   useServerEvents((e) => {
-    if (e.type === 'designs') refresh();
+    if (e.type === 'designs') refreshDesigns();
+    else if (e.type === 'queue') refreshQueue();
     else {
       setChanged({ design: e.design, at: Date.now() });
-      refresh();
+      refreshDesigns();
     }
   });
 
+  const refreshAll = () => {
+    refreshQueue();
+    refreshPrint();
+  };
+
   return (
     <div className="app">
-      <nav className="sidebar">
-        <h1>print-me-this</h1>
-        {error && <p className="error">{error}</p>}
-        <ul>
-          {designs?.map((d) => (
-            <li key={d.name} className={d.name === selected ? 'active' : undefined}>
-              <a href={`#/d/${d.name}`}>
-                {d.hasPreview ? (
-                  <img src={api.outUrl(d.name, 'preview.png', d.updated)} alt="" loading="lazy" />
-                ) : (
-                  <span className="noimg" />
-                )}
-                <span>
-                  <strong>{d.name}</strong>
-                  <small>
-                    {d.folder}
-                    {d.stale && <em className="badge warn">stale</em>}
-                  </small>
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-        {info && (
-          <p className="engine" title="Geometry backend used for slider renders">
-            OpenSCAD {info.version} · {info.backend === 'default' ? 'CGAL' : info.backend}
-          </p>
-        )}
-      </nav>
+      <Sidebar route={route} designs={designs} print={print} queue={queue} info={info} error={error} />
       <main>
-        <PrinterPanel configured={info?.printer ?? false} changedAt={changed?.at ?? 0} />
-        {selected ? (
+        {route.page === 'home' && <HomePage designs={designs} queue={queue} print={print} />}
+        {route.page === 'print' && <PrintPage print={print} bed={bed} onChange={refreshAll} />}
+        {route.page === 'queue' && <QueuePage queue={queue} print={print} onChange={refreshAll} />}
+        {route.page === 'design' && (
           <DesignPage
-            key={selected}
-            name={selected}
+            key={route.name}
+            name={route.name}
             bed={bed}
+            queue={queue}
             drafts={info?.backend !== 'manifold'}
-            changedAt={changed?.design === selected ? changed.at : 0}
+            changedAt={changed?.design === route.name ? changed.at : 0}
           />
-        ) : (
-          <p className="empty">Pick a design.</p>
         )}
       </main>
     </div>
   );
+}
+
+function Sidebar({
+  route,
+  designs,
+  print,
+  queue,
+  info,
+  error,
+}: {
+  route: Route;
+  designs?: DesignSummary[];
+  print?: ActivePrint;
+  queue: Queue;
+  info?: ViewerInfo;
+  error?: string;
+}) {
+  const waiting = queue.requested.length;
+  return (
+    <nav className="sidebar">
+      <a href="#/" className="brand">
+        print-me-this
+      </a>
+      <ul className="nav">
+        {info?.printer && (
+          <li className={route.page === 'print' ? 'active' : undefined}>
+            <a href="#/print">
+              <span>Active print</span>
+              <PrinterChip print={print} />
+            </a>
+          </li>
+        )}
+        <li className={route.page === 'queue' ? 'active' : undefined}>
+          <a href="#/queue">
+            <span>Queue</span>
+            {waiting > 0 && <em className="count" title="requests waiting for you">{waiting}</em>}
+            {queue.queued.length > 0 && <small>{queue.queued.length} queued</small>}
+          </a>
+        </li>
+      </ul>
+      <h2>Projects</h2>
+      {error && <p className="error">{error}</p>}
+      <ul className="projects">
+        {designs?.map((d) => (
+          <li key={d.name} className={route.page === 'design' && route.name === d.name ? 'active' : undefined}>
+            <a href={`#/d/${d.name}`}>
+              {d.hasPreview ? (
+                <img src={api.outUrl(d.name, 'preview.png', d.updated)} alt="" loading="lazy" />
+              ) : (
+                <span className="noimg" />
+              )}
+              <span>
+                <strong>{d.name}</strong>
+                <small>
+                  {ago(d.updated)}
+                  {d.stale && <em className="badge warn">stale</em>}
+                </small>
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+      {info && (
+        <p className="engine" title="Geometry backend used for slider renders">
+          OpenSCAD {info.version} · {info.backend === 'default' ? 'CGAL' : info.backend}
+        </p>
+      )}
+    </nav>
+  );
+}
+
+export function printerState(print?: ActivePrint): { label: string; tone: 'idle' | 'busy' | 'warn' | 'error' } {
+  const s = print?.status;
+  if (!s) return { label: 'offline', tone: 'error' };
+  if (s.klippy !== 'ready') return { label: `Klipper ${s.klippy}`, tone: 'error' };
+  if (s.job === 'printing') {
+    if (waitingFor(s) && s.printSeconds < 1) return { label: 'heating', tone: 'busy' };
+    return { label: `printing ${Math.floor(s.progress * 100)} %`, tone: 'busy' };
+  }
+  if (s.job === 'paused') return { label: 'paused', tone: 'warn' };
+  return { label: 'idle', tone: 'idle' };
+}
+
+function PrinterChip({ print }: { print?: ActivePrint }) {
+  const { label, tone } = printerState(print);
+  return <em className={`chip ${tone}`}>{label}</em>;
+}
+
+export function ago(ms: number): string {
+  const s = Math.round((Date.now() - ms) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return new Date(ms).toLocaleDateString();
 }

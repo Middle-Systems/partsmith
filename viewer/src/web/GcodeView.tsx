@@ -24,10 +24,16 @@ const FEATURE_COLORS: Record<string, string> = {
 const colorOf = (type: string) => FEATURE_COLORS[type] ?? '#9aa0a8';
 const SUPPORT = /support/i;
 
-export function GcodeView({ url, bed, fitKey }: { url: string; bed: Bed; fitKey: string }) {
+/** follow: the printer's progress through this file (0..1) — shows the layer being printed. */
+export function GcodeView({ url, bed, fitKey, follow }: { url: string; bed: Bed; fitKey: string; follow?: number }) {
   const [tp, setTp] = useState<Toolpath>();
   const [error, setError] = useState<string>();
-  const [layer, setLayer] = useState(0);
+  const [layer, setLayerState] = useState(0);
+  const [following, setFollowing] = useState(true);
+  const setLayer: typeof setLayerState = (v) => {
+    setFollowing(false); // the user took over
+    setLayerState(v);
+  };
   const [hidden, setHidden] = useState<Set<number>>(new Set());
 
   useEffect(() => {
@@ -39,7 +45,7 @@ export function GcodeView({ url, bed, fitKey }: { url: string; bed: Bed; fitKey:
         if (cancelled) return;
         const next = decodeToolpath(buf);
         setTp(next);
-        setLayer((l) => (l === 0 || l >= next.layers.length ? next.layers.length - 1 : l));
+        setLayerState((l) => (l === 0 || l >= next.layers.length ? next.layers.length - 1 : l));
       })
       .catch((e: Error) => !cancelled && setError(e.message));
     return () => {
@@ -94,6 +100,15 @@ export function GcodeView({ url, bed, fitKey }: { url: string; bed: Bed; fitKey:
   }
 
   const max = (tp?.layers.length ?? 1) - 1;
+  // Follow the print: the layer whose first extrusion the printer's file position has passed.
+  useEffect(() => {
+    if (!tp || follow === undefined || !following || tp.layers.length === 0) return;
+    const pos = follow * tp.length;
+    let i = 0;
+    while (i < tp.layers.length - 1 && tp.layers[i + 1].offset <= pos) i++;
+    setLayerState(i);
+  }, [tp, follow, following]);
+
   const onKey = (e: KeyboardEvent) => {
     const step = e.shiftKey ? 10 : 1;
     if (e.key === 'ArrowUp' || e.key === 'ArrowRight') setLayer((l) => Math.min(max, l + step));
@@ -151,6 +166,11 @@ export function GcodeView({ url, bed, fitKey }: { url: string; bed: Bed; fitKey:
         {!tp && !error && <span>Loading toolpath…</span>}
         {error && <span className="error">{error}</span>}
         <span className="hint">↑/↓ layer · Shift ×10 · Home/End</span>
+        {follow !== undefined && !following && (
+          <button className="follow" onClick={() => setFollowing(true)}>
+            Follow the print
+          </button>
+        )}
       </div>
 
       {tp && (

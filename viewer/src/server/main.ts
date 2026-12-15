@@ -19,7 +19,7 @@ import { Moonraker } from '../../../bridge/src/moonraker.ts';
 import { Printer } from './printer.ts';
 import { BadRequest, NotFound, Workshop } from './workshop.ts';
 import { CACHE_DIR, Renderer } from './render.ts';
-import type { RenderRequest, ServerEvent } from '../shared/api.ts';
+import type { ActivePrint, RenderRequest, ServerEvent } from '../shared/api.ts';
 
 const viewerDir = fileURLToPath(new URL('../..', import.meta.url));
 const root = resolve(process.env.WORKSHOP ?? join(viewerDir, '..'));
@@ -97,34 +97,49 @@ app.get('/api/bed', () => workshop.bed());
 app.get('/api/info', async () => ({ ...(await renderer.info()), printer: printer.configured }));
 
 // --- Printer and print requests ---------------------------------------------------------------
-app.get('/api/printer', async () => ({ configured: printer.configured, status: await printer.status().catch(() => undefined) }));
-app.get('/api/print-requests', () => printer.pending());
-app.post<P & { Body: { key: string; action: 'approve' | 'deny'; bedClear?: boolean } }>(
-  '/api/designs/:name/print-request',
+app.get('/api/printer', async (): Promise<ActivePrint> => {
+  const status = await printer.status().catch(() => undefined);
+  const request = status?.file ? await printer.startedFor(status.file) : undefined;
+  return { configured: printer.configured, ...(status ? { status } : {}), ...(request ? { request } : {}) };
+});
+app.get('/api/queue', () => printer.queue());
+app.post<{ Body: { key: string; action: 'accept' | 'dismiss' | 'start' | 'up' | 'down'; bedClear?: boolean } }>(
+  '/api/queue',
   {
     schema: {
       body: {
         type: 'object',
         required: ['key', 'action'],
-        properties: { key: { type: 'string' }, action: { enum: ['approve', 'deny'] }, bedClear: { type: 'boolean' } },
+        properties: {
+          key: { type: 'string' },
+          action: { enum: ['accept', 'dismiss', 'start', 'up', 'down'] },
+          bedClear: { type: 'boolean' },
+        },
       },
     },
   },
   async (req) => {
-    const { name } = req.params;
     const { key, action, bedClear } = req.body;
-    req.log.info({ design: name, action }, 'print request decision');
-    const result = action === 'approve' ? await printer.approve(name, key, bedClear === true) : await printer.deny(name, key);
-    emit({ type: 'changed', design: name });
-    return result;
+    req.log.info({ key, action }, 'queue');
+    if (action === 'accept') await printer.accept(key);
+    else if (action === 'dismiss') await printer.dismiss(key);
+    else if (action === 'up' || action === 'down') await printer.move(key, action === 'up' ? -1 : 1);
+    else {
+      const r = await printer.start(key, bedClear === true);
+      emit({ type: 'queue' });
+      return r;
+    }
+    emit({ type: 'queue' });
+    return printer.queue();
   },
 );
 app.post<{ Params: { action: string } }>('/api/printer/:action', async (req) => {
   const { action } = req.params;
-  req.log.info({ action }, 'printer stop');
+  req.log.info({ action }, 'printer action');
   if (action === 'pause' || action === 'cancel') return printer.stop(action);
+  if (action === 'resume') return printer.resume();
   if (action === 'emergency-stop') return printer.emergencyStop();
-  throw new BadRequest('pause, cancel or emergency-stop');
+  throw new BadRequest('pause, resume, cancel or emergency-stop');
 });
 app.get<P>('/api/designs/:name', (req) => workshop.get(req.params.name));
 app.get<P<{ file: string }>>('/api/designs/:name/out/:file', (req, reply) =>
@@ -176,7 +191,7 @@ setInterval(() => clients.forEach((c) => c.write(': ping\n\n')), 25_000).unref()
 
 const pending = new Map<string, NodeJS.Timeout>();
 function emit(event: ServerEvent) {
-  const key = event.type === 'changed' ? event.design : '*';
+  const key = event.type === 'changed' ? `design:${event.design}` : event.type; // debounce per kind
   clearTimeout(pending.get(key));
   pending.set(
     key,
@@ -204,6 +219,7 @@ watcher.on('all', (event, path) => {
   if (rest.length === 0 && (event === 'addDir' || event === 'unlinkDir')) return emit({ type: 'designs' });
   emit({ type: 'changed', design });
   if (rest.length === 1 && rest[0] === 'model.scad') emit({ type: 'designs' });
+  if (rest.at(-1) === 'print-request.json') emit({ type: 'queue' });
 });
 watcher.on('error', (err) => app.log.warn({ err }, 'watcher error'));
 

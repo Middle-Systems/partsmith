@@ -1,25 +1,25 @@
-// Print requests and the printer, from the user's side. The agent asks for a print by leaving
-// designs/<name>/out/print-request.json (`make request-print`); the viewer shows it as a card and,
-// when the user approves, starts it on Moonraker directly — the agent can't reach the viewer
-// (kennel isolates it), so only the user's click starts a print.
+// The print queue and the printer, from the user's side. The agent asks for a print by leaving
+// designs/<name>/out/print-request.json (`make request-print`). The user accepts requests into the
+// queue, orders it, and starts each print ("bed clear, start"); the viewer then starts it on
+// Moonraker directly. The agent can't reach the viewer (kennel isolates it), so only the user's
+// click starts a print.
 //
-// Decisions are runtime state and live outside the repo (VIEWER_STATE). Long term, requests,
-// a queue and print status belong in a small backend service (decision 0005).
+//   requested ──accept──► queued ──start (bed clear)──► started
+//       └──────dismiss──────┴──► dismissed            (a failed start stays queued, with the reason)
+//
+// Queue state is runtime state and lives outside the repo (VIEWER_STATE). Each entry keeps its
+// own copy of the request (file, SHA-256), so starting doesn't depend on the request file later.
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { checkGcode, type Limits } from '../../../bridge/src/guard.ts';
 import { Moonraker, type PrinterStatus, type StopResult } from '../../../bridge/src/moonraker.ts';
-import type { PrintRequest } from '../shared/api.ts';
+import type { PrintRequest, Queue, QueueStatus } from '../shared/api.ts';
 import { BadRequest, NotFound, type Workshop } from './workshop.ts';
 
 const IDLE_JOBS = ['standby', 'complete', 'cancelled', 'error'];
+const RECENT = 10;
 
-interface Decision {
-  decision: 'approved' | 'denied';
-  at: string;
-  ok?: boolean;
-  result?: string;
-}
+type Entry = PrintRequest & { status: Exclude<QueueStatus, 'requested'> };
 
 export class Printer {
   readonly configured: boolean;
@@ -27,11 +27,11 @@ export class Printer {
   private limits?: Limits;
   private workshop: Workshop;
   private stateFile: string;
-  private decisions?: Record<string, Decision>;
+  private entries?: Record<string, Entry>;
 
   constructor(workshop: Workshop, stateDir: string, moonraker?: Moonraker, limits?: Limits) {
     this.workshop = workshop;
-    this.stateFile = join(stateDir, 'print-decisions.json');
+    this.stateFile = join(stateDir, 'queue.json');
     this.moonraker = moonraker;
     this.limits = limits;
     this.configured = Boolean(moonraker && limits);
@@ -45,80 +45,99 @@ export class Printer {
   stop(action: 'pause' | 'cancel'): Promise<StopResult> {
     return this.require().stop(action);
   }
+  async resume(): Promise<StopResult> {
+    await this.require().resume();
+    return { done: true, message: 'resumed' };
+  }
   /** Heaters and motors off at once; Klipper then needs FIRMWARE_RESTART. */
   async emergencyStop(): Promise<StopResult> {
     await this.require().emergencyStop();
     return { done: true, message: 'Emergency stop: heaters and motors off. Restart Klipper (FIRMWARE_RESTART) before printing again.' };
   }
 
-  /** The design's request, if any, with the user's decision on it. */
-  async request(name: string): Promise<PrintRequest | undefined> {
-    let raw;
-    try {
-      raw = JSON.parse(await readFile(this.workshop.outPath(name, 'print-request.json'), 'utf8'));
-    } catch {
-      return undefined;
-    }
-    const r = raw as Partial<PrintRequest>;
-    if (typeof r.file !== 'string' || typeof r.sha256 !== 'string' || typeof r.requestedAt !== 'string') return undefined;
-    const key = `${name}:${r.sha256}:${r.requestedAt}`;
-    const d = (await this.load())[key];
+  async queue(): Promise<Queue> {
+    const entries = await this.load();
+    const current = await this.currentRequests();
+    const requested = current.filter((r) => !entries[r.key]).map((r) => ({ ...r, status: 'requested' as const }));
+    const all = Object.values(entries);
     return {
-      design: name,
-      key,
-      file: r.file,
-      local: typeof r.local === 'string' ? r.local : undefined,
-      sha256: r.sha256,
-      reason: typeof r.reason === 'string' && r.reason ? r.reason : undefined,
-      requestedAt: r.requestedAt,
-      ...(d ? { decision: d.decision, decidedAt: d.at, ok: d.ok, result: d.result } : {}),
+      requested,
+      queued: all.filter((e) => e.status === 'queued').sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+      recent: all
+        .filter((e) => e.status !== 'queued')
+        .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
+        .slice(0, RECENT),
     };
   }
 
-  /** Every request nobody has decided on yet. */
-  async pending(): Promise<PrintRequest[]> {
-    const designs = await this.workshop.list();
-    const all = await Promise.all(designs.map((d) => this.request(d.name)));
-    return all.filter((r): r is PrintRequest => r !== undefined && !r.decision);
+  /** The latest started entry for a file on the printer (to link the active print to its design). */
+  async startedFor(file: string): Promise<PrintRequest | undefined> {
+    return Object.values(await this.load())
+      .filter((e) => e.status === 'started' && e.file === file)
+      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))[0];
   }
 
-  async deny(name: string, key: string): Promise<PrintRequest> {
-    const r = await this.undecided(name, key);
-    await this.record(r.key, { decision: 'denied', at: new Date().toISOString() });
-    return (await this.request(name))!;
+  async accept(key: string): Promise<PrintRequest> {
+    if ((await this.load())[key]) throw conflict('already in the queue or handled');
+    const r = (await this.currentRequests()).find((c) => c.key === key);
+    if (!r) throw new NotFound('no such print request (it may have been replaced)');
+    const order = Math.max(0, ...Object.values(await this.load()).map((e) => e.order ?? 0)) + 1;
+    return this.save({ ...r, status: 'queued', order, result: undefined });
+  }
+
+  async dismiss(key: string): Promise<PrintRequest> {
+    const entry = (await this.load())[key];
+    if (entry && entry.status !== 'queued') throw conflict(`already ${entry.status}`);
+    const r = entry ?? (await this.currentRequests()).find((c) => c.key === key);
+    if (!r) throw new NotFound('no such print request');
+    return this.save({ ...r, status: 'dismissed' });
+  }
+
+  /** Swap with the neighbour above (-1) or below (+1) in the queue. */
+  async move(key: string, direction: -1 | 1): Promise<Queue> {
+    const queued = (await this.queue()).queued;
+    const i = queued.findIndex((e) => e.key === key);
+    if (i < 0) throw new NotFound('not in the queue');
+    const j = i + direction;
+    if (j >= 0 && j < queued.length) {
+      const entries = await this.load();
+      const [a, b] = [entries[queued[i].key], entries[queued[j].key]];
+      [a.order, b.order] = [b.order, a.order];
+      await this.persist();
+    }
+    return this.queue();
   }
 
   /**
-   * Start the requested file — after checking, at this moment, that the printer is idle and that
-   * the file on the printer is exactly the one requested and passes the guard.
+   * Start a queued print — after checking, at this moment, that the printer is idle and that the
+   * file on it is exactly the one requested and passes the guard. A failure leaves it queued.
    */
-  async approve(name: string, key: string, bedClear: boolean): Promise<PrintRequest> {
+  async start(key: string, bedClear: boolean): Promise<PrintRequest> {
     const printer = this.require();
     if (!bedClear) throw new BadRequest('confirm that the bed is clear first');
-    const r = await this.undecided(name, key);
-    const fail = async (result: string) => {
-      await this.record(r.key, { decision: 'approved', at: new Date().toISOString(), ok: false, result });
-      return (await this.request(name))!;
-    };
+    const entry = (await this.load())[key];
+    if (!entry) throw new NotFound('not in the queue — accept the request first');
+    if (entry.status !== 'queued') throw conflict(`already ${entry.status}`);
+    const refuse = (result: string) => this.save({ ...entry, result, ok: false });
+
     const status = await printer.status();
-    if (status.klippy !== 'ready') return fail(`Klipper is ${status.klippy}${status.message ? `: ${status.message}` : ''}`);
-    if (!IDLE_JOBS.includes(status.job)) return fail(`printer is busy (job ${status.job})`);
+    if (status.klippy !== 'ready') return refuse(`Klipper is ${status.klippy}${status.message ? `: ${status.message}` : ''}`);
+    if (!IDLE_JOBS.includes(status.job)) return refuse(`the printer is busy (job ${status.job})`);
     let text;
     try {
-      text = await printer.download(r.file);
+      text = await printer.download(entry.file);
     } catch (err) {
-      return fail(`can't read ${r.file} from the printer: ${(err as Error).message}`);
+      return refuse(`can't read ${entry.file} from the printer: ${(err as Error).message}`);
     }
     const guard = checkGcode(text, this.limits!);
-    if (guard.sha256 !== r.sha256) return fail('the file on the printer is not the one that was requested');
-    if (!guard.ok) return fail(`refused: ${guard.problems.join('; ')}`);
+    if (guard.sha256 !== entry.sha256) return refuse('the file on the printer is not the one that was requested');
+    if (!guard.ok) return refuse(`refused: ${guard.problems.join('; ')}`);
     try {
-      await printer.start(r.file);
+      await printer.start(entry.file);
     } catch (err) {
-      return fail((err as Error).message);
+      return refuse((err as Error).message);
     }
-    await this.record(r.key, { decision: 'approved', at: new Date().toISOString(), ok: true, result: `started ${r.file}` });
-    return (await this.request(name))!;
+    return this.save({ ...entry, status: 'started', ok: true, result: `started ${entry.file}` });
   }
 
   private require(): Moonraker {
@@ -126,30 +145,60 @@ export class Printer {
     return this.moonraker;
   }
 
-  private async undecided(name: string, key: string): Promise<PrintRequest> {
-    const r = await this.request(name);
-    if (!r || r.key !== key) throw new NotFound('no such print request (it may have been replaced)');
-    if (r.decision) throw Object.assign(new BadRequest(`already ${r.decision}`), { statusCode: 409 });
-    return r;
+  /** Each design's current print-request.json. */
+  private async currentRequests(): Promise<PrintRequest[]> {
+    const designs = await this.workshop.list();
+    const all = await Promise.all(designs.map((d) => this.readRequest(d.name)));
+    return all.filter((r): r is PrintRequest => r !== undefined);
   }
 
-  private async load(): Promise<Record<string, Decision>> {
-    if (!this.decisions) {
+  private async readRequest(name: string): Promise<PrintRequest | undefined> {
+    let r: Partial<PrintRequest>;
+    try {
+      r = JSON.parse(await readFile(this.workshop.outPath(name, 'print-request.json'), 'utf8'));
+    } catch {
+      return undefined;
+    }
+    if (typeof r.file !== 'string' || typeof r.sha256 !== 'string' || typeof r.requestedAt !== 'string') return undefined;
+    return {
+      design: name,
+      key: `${name}:${r.sha256}:${r.requestedAt}`,
+      status: 'requested',
+      file: r.file,
+      ...(typeof r.local === 'string' ? { local: r.local } : {}),
+      sha256: r.sha256,
+      ...(typeof r.reason === 'string' && r.reason ? { reason: r.reason } : {}),
+      requestedAt: r.requestedAt,
+    };
+  }
+
+  private async load(): Promise<Record<string, Entry>> {
+    if (!this.entries) {
       try {
-        this.decisions = JSON.parse(await readFile(this.stateFile, 'utf8')) as Record<string, Decision>;
+        this.entries = JSON.parse(await readFile(this.stateFile, 'utf8')) as Record<string, Entry>;
       } catch {
-        this.decisions = {};
+        this.entries = {};
       }
     }
-    return this.decisions;
+    return this.entries;
   }
 
-  private async record(key: string, d: Decision) {
+  private async save(e: Entry): Promise<PrintRequest> {
     const all = await this.load();
-    all[key] = d;
+    const { result, ok, ...rest } = e;
+    all[e.key] = { ...rest, ...(result ? { result } : {}), ...(ok !== undefined ? { ok } : {}), updatedAt: new Date().toISOString() };
+    await this.persist();
+    return all[e.key];
+  }
+
+  private async persist() {
     await mkdir(join(this.stateFile, '..'), { recursive: true });
     const tmp = `${this.stateFile}.tmp`;
-    await writeFile(tmp, JSON.stringify(all, null, 2));
+    await writeFile(tmp, JSON.stringify(this.entries, null, 2));
     await rename(tmp, this.stateFile);
   }
+}
+
+function conflict(message: string) {
+  return Object.assign(new BadRequest(message), { statusCode: 409 });
 }

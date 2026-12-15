@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { Bed, Design, GcodeInfo, ParamValue, RenderResult } from '../shared/api.ts';
+import type { Bed, Design, GcodeInfo, ParamValue, PrintRequest, Queue, RenderResult } from '../shared/api.ts';
+import { ago } from './App.tsx';
 import { api } from './api.ts';
 import { GcodeView } from './GcodeView.tsx';
 import { ModelView } from './ModelView.tsx';
@@ -16,7 +17,22 @@ type RenderState =
 const DEBOUNCE_MS = 500;
 
 // drafts: render a coarse draft alongside each full render (pointless when Manifold is fast anyway)
-export function DesignPage({ name, bed, drafts, changedAt }: { name: string; bed: Bed; drafts: boolean; changedAt: number }) {
+type SideTab = 'activity' | 'params' | 'project' | 'slicing';
+
+export function DesignPage({
+  name,
+  bed,
+  queue,
+  drafts,
+  changedAt,
+}: {
+  name: string;
+  bed: Bed;
+  queue: Queue;
+  drafts: boolean;
+  changedAt: number;
+}) {
+  const [side, setSide] = useState<SideTab>('activity');
   const [design, setDesign] = useState<Design>();
   const [error, setError] = useState<string>();
   const [values, setValues] = useState<Record<string, ParamValue>>({});
@@ -94,8 +110,8 @@ export function DesignPage({ name, bed, drafts, changedAt }: { name: string; bed
         <RenderStatus render={render} usingPipelineStl={!useRenderer} />
       </header>
 
-      <section className="workbench">
-        <div className="viewport">
+      <div className="design-body">
+        <section className="viewport">
           {design.gcodes.length > 0 && (
             <div className="tabs" role="tablist">
               <button role="tab" aria-selected={!gcodeTab} onClick={() => setView('model')}>
@@ -123,46 +139,114 @@ export function DesignPage({ name, bed, drafts, changedAt }: { name: string; bed
           {render.status === 'done' && render.result.messages.length > 0 && (
             <pre className="messages">{render.result.messages.join('\n')}</pre>
           )}
-        </div>
-        <aside className="params">
-          <ParamPanel
-            params={design.params}
-            values={values}
-            onChange={(n, v) => setValues((old) => ({ ...old, [n]: v }))}
-            onReset={() => setValues({})}
-          />
-          {changes.length > 0 && (
-            <div className="changes">
-              <p>
-                Preview only — <code>model.scad</code> is unchanged. To keep these values, give them to the
-                agent:
-              </p>
-              <pre>{changes.map(([k, v]) => `${k} = ${JSON.stringify(v)};`).join('\n')}</pre>
-              <button onClick={() => navigator.clipboard?.writeText(changes.map(([k, v]) => `${k} = ${JSON.stringify(v)};`).join('\n'))}>
-                Copy
-              </button>
-            </div>
-          )}
-        </aside>
-      </section>
+        </section>
 
-      <section className="details">
-        <article className="readme">
-          {design.readme ? (
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>{design.readme}</ReactMarkdown>
-          ) : (
-            <p className="empty">No design.md</p>
-          )}
-        </article>
-        <aside className="slicing">
-          <h3>Sliced</h3>
-          {design.gcodes.length === 0 && <p className="empty">Not sliced yet.</p>}
-          {design.gcodes.map((g) => (
-            <GcodeCard key={g.name} g={g} folder={design.folder} />
-          ))}
+        <aside className="side">
+          <div className="side-tabs" role="tablist">
+            {(
+              [
+                ['activity', 'Activity'],
+                ['params', `Parameters${changes.length ? ` (${changes.length})` : ''}`],
+                ['project', 'Project'],
+                ['slicing', `Slicing${design.gcodes.length ? ` (${design.gcodes.length})` : ''}`],
+              ] as [SideTab, string][]
+            ).map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={side === id} onClick={() => setSide(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="side-body">
+            {side === 'activity' && <Activity design={design} queue={queue} />}
+            {side === 'params' && (
+              <>
+                <ParamPanel
+                  params={design.params}
+                  values={values}
+                  onChange={(n, v) => setValues((old) => ({ ...old, [n]: v }))}
+                  onReset={() => setValues({})}
+                />
+                {changes.length > 0 && (
+                  <div className="changes">
+                    <p>
+                      Preview only — <code>model.scad</code> is unchanged. To keep these values, give them to the agent:
+                    </p>
+                    <pre>{changes.map(([k, v]) => `${k} = ${JSON.stringify(v)};`).join('\n')}</pre>
+                    <button
+                      onClick={() =>
+                        navigator.clipboard?.writeText(changes.map(([k, v]) => `${k} = ${JSON.stringify(v)};`).join('\n'))
+                      }
+                    >
+                      Copy
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+            {side === 'project' &&
+              (design.readme ? (
+                <article className="readme">
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{design.readme}</ReactMarkdown>
+                </article>
+              ) : (
+                <p className="empty">No design.md</p>
+              ))}
+            {side === 'slicing' && (
+              <>
+                {design.gcodes.length === 0 && <p className="empty">Not sliced yet.</p>}
+                {design.gcodes.map((g) => (
+                  <GcodeCard key={g.name} g={g} folder={design.folder} />
+                ))}
+              </>
+            )}
+          </div>
         </aside>
-      </section>
+      </div>
     </div>
+  );
+}
+
+/**
+ * Where we left off: what the agent produced and when (from the design's files), and its print
+ * requests and what happened to them (from the queue).
+ */
+function Activity({ design, queue }: { design: Design; queue: Queue }) {
+  type Event = { at: number; text: string; detail?: string; tone?: string; link?: string };
+  const events: Event[] = [];
+  if (design.modelMtime) events.push({ at: design.modelMtime, text: 'Model edited', detail: 'model.scad' });
+  for (const stl of design.stls) events.push({ at: stl.mtime, text: 'Rendered', detail: stl.name });
+  for (const g of design.gcodes) {
+    events.push({
+      at: g.mtime,
+      text: 'Sliced',
+      detail: [g.name, g.printTime, g.filamentG !== undefined ? `${g.filamentG} g ${g.filamentType ?? ''}` : undefined].filter(Boolean).join(' · '),
+    });
+  }
+  const mine = (rs: PrintRequest[]) => rs.filter((r) => r.design === design.name);
+  for (const r of [...mine(queue.requested), ...mine(queue.queued), ...mine(queue.recent)]) {
+    events.push({ at: Date.parse(r.requestedAt), text: 'Print requested', detail: r.reason ?? r.file });
+    const label = { requested: 'Waiting for you in the queue', queued: 'In the queue', started: 'Print started', dismissed: 'Dismissed' }[r.status];
+    const at = r.updatedAt ? Date.parse(r.updatedAt) : Date.parse(r.requestedAt) + 1;
+    events.push({
+      at,
+      text: label,
+      detail: r.ok === false ? r.result : undefined,
+      tone: r.status === 'requested' ? 'action' : r.status,
+      link: r.status === 'started' ? '#/print' : '#/queue',
+    });
+  }
+  events.sort((a, b) => b.at - a.at);
+  return (
+    <ol className="activity">
+      {events.length === 0 && <li className="empty">Nothing yet — the agent's work on this project shows up here.</li>}
+      {events.map((e, i) => (
+        <li key={i} className={e.tone}>
+          <span className="when muted">{ago(e.at)}</span>
+          <span className="what">{e.link ? <a href={e.link}>{e.text}</a> : e.text}</span>
+          {e.detail && <span className="detail muted">{e.detail}</span>}
+        </li>
+      ))}
+    </ol>
   );
 }
 

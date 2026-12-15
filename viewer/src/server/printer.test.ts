@@ -1,4 +1,4 @@
-import { after, before, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -16,69 +16,97 @@ let dir: string;
 let fake: Awaited<ReturnType<typeof startFakeMoonraker>>;
 let printer: Printer;
 
-function request(design: string, file: string, content: string, at = new Date().toISOString()) {
+/** The agent's side: G-code on the printer plus a request file next to the design. */
+function request(design: string, content = GCODE, at = new Date().toISOString()) {
+  const file = `x/${design}.gcode`;
+  fake.state.files.set(file, Buffer.from(content));
   const out = join(dir, 'designs', design, 'out');
   mkdirSync(out, { recursive: true });
   writeFileSync(join(dir, 'designs', design, 'model.scad'), 'cube(1);');
   writeFileSync(join(out, 'print-request.json'), JSON.stringify({ file, local: `${design}.gcode`, sha256: sha(content), reason: 'test', requestedAt: at }));
+  return file;
 }
+const keyOf = async (design: string) => {
+  const q = await printer.queue();
+  return [...q.requested, ...q.queued].find((r) => r.design === design)!.key;
+};
+const starts = () => fake.state.calls.filter((c) => c.startsWith('start'));
 
 before(async () => {
-  dir = mkdtempSync(join(tmpdir(), 'viewer-printer-'));
   fake = await startFakeMoonraker();
+});
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'viewer-queue-'));
   printer = new Printer(new Workshop(dir), join(dir, 'state'), new Moonraker(fake.url), { maxNozzleC: 240, maxBedC: 110 });
+  Object.assign(fake.state, { job: 'standby', klippy: 'ready', calls: [] });
 });
 after(async () => {
   await fake.close();
   rmSync(dir, { recursive: true, force: true });
 });
 
-test('approve: re-checks, starts once, and records the decision outside the repo', async () => {
-  fake.state.files.set('calibration/cube_PETG.gcode', Buffer.from(GCODE));
-  request('cube', 'calibration/cube_PETG.gcode', GCODE);
-  const [r] = await printer.pending();
-  assert.equal(r.design, 'cube');
+test('requested → queued (in order) → started, after re-checking; nothing starts without the user', async () => {
+  const file = request('cube');
+  request('vase');
+  let q = await printer.queue();
+  assert.deepEqual(q.requested.map((r) => r.design).sort(), ['cube', 'vase']);
+  assert.equal(starts().length, 0, 'requests alone never print');
 
-  await assert.rejects(printer.approve('cube', r.key, false), /bed is clear/);
-  const done = await printer.approve('cube', r.key, true);
-  assert.equal(done.ok, true);
-  assert.deepEqual(fake.state.calls.filter((c) => c.startsWith('start')), ['start calibration/cube_PETG.gcode']);
-  assert.deepEqual(await printer.pending(), []);
-  await assert.rejects(printer.approve('cube', r.key, true), /already approved/);
-  await assert.rejects(printer.approve('cube', 'cube:other', true), /no such print request/);
+  await printer.accept(await keyOf('vase'));
+  await printer.accept(await keyOf('cube'));
+  q = await printer.queue();
+  assert.deepEqual(q.queued.map((r) => r.design), ['vase', 'cube']);
+  await printer.move(await keyOf('cube'), -1);
+  assert.deepEqual((await printer.queue()).queued.map((r) => r.design), ['cube', 'vase']);
+
+  const key = await keyOf('cube');
+  await assert.rejects(printer.start(key, false), /bed is clear/);
+  const started = await printer.start(key, true);
+  assert.equal(started.status, 'started');
+  assert.deepEqual(starts(), [`start ${file}`]);
+  assert.equal((await printer.startedFor(file))?.design, 'cube');
+  await assert.rejects(printer.start(key, true), /already started/);
+  q = await printer.queue();
+  assert.deepEqual(q.queued.map((r) => r.design), ['vase']);
+  assert.equal(q.recent[0].design, 'cube');
 });
 
-test('approve refuses a busy printer, a different file, or one over the limits', async () => {
-  const starts = () => fake.state.calls.filter((c) => c.startsWith('start')).length;
-  const before = starts();
-
+test('a start that the re-check refuses stays queued, with the reason', async () => {
   fake.state.job = 'printing';
-  request('busy', 'x/busy.gcode', GCODE);
-  fake.state.files.set('x/busy.gcode', Buffer.from(GCODE));
-  let r = (await printer.pending()).find((p) => p.design === 'busy')!;
-  assert.match((await printer.approve('busy', r.key, true)).result!, /busy/);
+  request('busy');
+  const busy = await keyOf('busy');
+  await printer.accept(busy);
+  let r = await printer.start(busy, true);
+  assert.equal(r.status, 'queued');
+  assert.match(r.result!, /busy/);
+
   fake.state.job = 'standby';
+  const swapped = request('swapped');
+  await printer.accept(await keyOf('swapped'));
+  fake.state.files.set(swapped, Buffer.from(GCODE.replace('X10', 'X20')));
+  r = await printer.start(await keyOf('swapped'), true);
+  assert.match(r.result!, /not the one that was requested/);
 
-  request('swapped', 'x/swapped.gcode', GCODE);
-  fake.state.files.set('x/swapped.gcode', Buffer.from(GCODE.replace('X10', 'X20')));
-  r = (await printer.pending()).find((p) => p.design === 'swapped')!;
-  assert.match((await printer.approve('swapped', r.key, true)).result!, /not the one that was requested/);
+  request('hot', GCODE.replace('S235', 'S280'));
+  await printer.accept(await keyOf('hot'));
+  r = await printer.start(await keyOf('hot'), true);
+  assert.match(r.result!, /exceeds 240/);
 
-  const hot = GCODE.replace('S235', 'S280');
-  request('hot', 'x/hot.gcode', hot);
-  fake.state.files.set('x/hot.gcode', Buffer.from(hot));
-  r = (await printer.pending()).find((p) => p.design === 'hot')!;
-  assert.match((await printer.approve('hot', r.key, true)).result!, /exceeds 240/);
-
-  assert.equal(starts(), before, 'nothing started');
+  assert.equal(starts().length, 0, 'nothing started');
+  assert.deepEqual((await printer.queue()).queued.map((e) => e.design), ['busy', 'swapped', 'hot']);
 });
 
-test('dismiss; a new request for the same design shows up again', async () => {
-  request('again', 'x/again.gcode', GCODE, '2026-12-15T01:00:00Z');
-  let r = (await printer.pending()).find((p) => p.design === 'again')!;
-  assert.equal((await printer.deny('again', r.key)).decision, 'denied');
-  assert.equal((await printer.pending()).find((p) => p.design === 'again'), undefined);
-  request('again', 'x/again.gcode', GCODE, '2026-12-15T02:00:00Z');
-  r = (await printer.pending()).find((p) => p.design === 'again')!;
-  assert.ok(r && !r.decision);
+test('dismiss; a new request from the agent shows up again; a queued entry survives the file changing', async () => {
+  request('again', GCODE, '2026-12-15T01:00:00Z');
+  await printer.dismiss(await keyOf('again'));
+  assert.equal((await printer.queue()).requested.length, 0);
+  request('again', GCODE, '2026-12-15T02:00:00Z');
+  assert.equal((await printer.queue()).requested[0].design, 'again');
+
+  const kept = await keyOf('again');
+  await printer.accept(kept);
+  request('again', GCODE, '2026-12-15T03:00:00Z'); // the agent re-requests: a new request appears…
+  const q = await printer.queue();
+  assert.equal(q.requested.length, 1);
+  assert.equal(q.queued[0].key, kept, '…and the accepted one stays in the queue');
 });

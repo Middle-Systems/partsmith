@@ -13,12 +13,14 @@ export interface Toolpath {
   extruded: number[]; // filament length (mm) per type
   min: [number, number, number];
   max: [number, number, number];
+  length: number; // characters of G-code (= bytes: G-code is ASCII)
 }
 
 export interface Layer {
   z: number;
   start: number; // first segment
   end: number; // one past the last segment
+  offset: number; // where the layer's first extrusion is in the file — Moonraker's progress is a file position
 }
 
 const MAX_TYPES = 255;
@@ -65,15 +67,17 @@ export function parseToolpath(text: string): Toolpath {
     }
     if (last) last.end = count;
     if (last && last.start === count) layers.pop(); // drop layers with no extrusion
-    layers.push({ z: atZ, start: count, end: count });
+    layers.push({ z: atZ, start: count, end: count, offset: lineAt });
   };
 
   let lineStart = 0;
+  let lineAt = 0; // start of the line being processed
   const n = text.length;
   while (lineStart < n) {
     let lineEnd = text.indexOf('\n', lineStart);
     if (lineEnd === -1) lineEnd = n;
     const line = text.slice(lineStart, lineEnd);
+    lineAt = lineStart;
     lineStart = lineEnd + 1;
 
     if (line.charCodeAt(0) === 59 /* ; */) {
@@ -162,7 +166,7 @@ export function parseToolpath(text: string): Toolpath {
     min.fill(0);
     max.fill(0);
   }
-  return { types, layers, positions: pos.slice(0, count * 6), typeIds: ids.slice(0, count), extruded, min, max };
+  return { types, layers, positions: pos.slice(0, count * 6), typeIds: ids.slice(0, count), extruded, min, max, length: n };
 }
 
 // --- Wire format: [u32 header length][header JSON][pad to 4][positions f32][typeIds u8] ------
@@ -177,6 +181,7 @@ export function encodeToolpath(tp: Toolpath): Uint8Array {
     extruded: tp.extruded.map((v) => Math.round(v * 10) / 10),
     min: tp.min,
     max: tp.max,
+    length: tp.length,
     segments: tp.typeIds.length,
   };
   const json = new TextEncoder().encode(JSON.stringify(header));

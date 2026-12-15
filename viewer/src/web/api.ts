@@ -1,6 +1,17 @@
 import { useEffect, useRef } from 'react';
-import type { PrinterStatus } from '../../../bridge/src/moonraker.ts';
-import type { Bed, Design, DesignSummary, ParamValue, PrintRequest, RenderQuality, RenderResult, ServerEvent, ViewerInfo } from '../shared/api.ts';
+import type {
+  ActivePrint,
+  Bed,
+  Design,
+  DesignSummary,
+  ParamValue,
+  PrintRequest,
+  Queue,
+  RenderQuality,
+  RenderResult,
+  ServerEvent,
+  ViewerInfo,
+} from '../shared/api.ts';
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -18,11 +29,11 @@ export const api = {
   design: (name: string) => fetch(`/api/designs/${name}`).then(json<Design>),
   bed: () => fetch('/api/bed').then(json<Bed>),
   info: () => fetch('/api/info').then(json<ViewerInfo>),
-  printer: () => fetch('/api/printer').then(json<{ configured: boolean; status?: PrinterStatus }>),
-  printRequests: () => fetch('/api/print-requests').then(json<PrintRequest[]>),
-  decide: (r: PrintRequest, action: 'approve' | 'deny', bedClear = false) =>
-    post<PrintRequest>(`/api/designs/${r.design}/print-request`, { key: r.key, action, bedClear }),
-  printerAction: (action: 'pause' | 'cancel' | 'emergency-stop') =>
+  printer: () => fetch('/api/printer').then(json<ActivePrint>),
+  queue: () => fetch('/api/queue').then(json<Queue>),
+  queueAction: (key: string, action: 'accept' | 'dismiss' | 'up' | 'down') => post<Queue>('/api/queue', { key, action }),
+  startPrint: (key: string) => post<PrintRequest>('/api/queue', { key, action: 'start', bedClear: true }),
+  printerAction: (action: 'pause' | 'resume' | 'cancel' | 'emergency-stop') =>
     post<{ done: boolean; message: string }>(`/api/printer/${action}`, {}),
   render: (name: string, params: Record<string, ParamValue>, quality: RenderQuality) =>
     post<RenderResult>(`/api/designs/${name}/render`, { params, quality }),
