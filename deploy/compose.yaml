@@ -1,7 +1,9 @@
-# The viewer on your own machine, next to kennel (which runs the agent and the printer bridge).
+# print-me-this on your own machine: the viewer and the printer bridge, next to kennel.
 #   1. copy deploy/.env.example to deploy/.env and fill it in
-#   2. docker compose -f deploy/compose.yaml up -d --build
+#   2. docker compose -f deploy/compose.yaml up -d --build      (also: after every update)
 # Viewer: http://localhost:8080 (the kennel sandbox's dev viewer keeps 5173).
+# Bridge: port 8765; kennel's proxy connects to it with the agent certificate (deploy/README.md).
+# Its certificates live in ~/.config/kennel/print-bridge — created on first start, then kept.
 #
 # The viewer starts prints you approve, so it talks to Moonraker itself. kennel isolates the
 # agent from it — never give a viewer running inside the sandbox these printer settings. It only
@@ -31,6 +33,27 @@ services:
     security_opt: ["no-new-privileges:true"]
     pids_limit: 256
     mem_limit: 2g
+    restart: unless-stopped
+
+  bridge:
+    build: { context: .., dockerfile: bridge/Dockerfile }
+    image: print-me-this-bridge
+    ports: ["8765:8765"] # kennel's proxy reaches it by your PC's LAN IP; every connection needs the agent certificate
+    volumes:
+      - ~/.config/kennel/print-bridge:/certs # outside the repo: kennel mounts the repo into the sandbox
+    environment:
+      BRIDGE_DIR: /certs
+      BRIDGE_AUTO_INIT: "1" # create missing certificates; never replaces existing ones
+      MOONRAKER_URL: ${MOONRAKER_URL:?set MOONRAKER_URL in deploy/.env}
+      MOONRAKER_API_KEY: ${MOONRAKER_API_KEY:-}
+      MAX_NOZZLE_C: ${MAX_NOZZLE_C:?set MAX_NOZZLE_C in deploy/.env}
+      MAX_BED_C: ${MAX_BED_C:?set MAX_BED_C in deploy/.env}
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 512m
     restart: unless-stopped
 
 volumes:

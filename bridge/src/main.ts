@@ -8,6 +8,8 @@
 //   BRIDGE_CLIENTS_FILE                         clients.json: allowed agent certificates
 //   BRIDGE_DIR      instead of the four above: a directory with server.crt, server.key, ca.crt,
 //                   clients.json (`npm run pki`) — never inside the workshop repo
+//   BRIDGE_AUTO_INIT=1  with BRIDGE_DIR: create missing certificates on start (never replaces any);
+//                   BRIDGE_SERVER_NAMES (default "printer"), BRIDGE_AGENT (default "kennel-agent")
 //   BRIDGE_AUDIT_FILE   append the audit log here (default: stdout, one JSON line per event)
 //   MAX_NOZZLE_C, MAX_BED_C   the printer's hard limits — required, no defaults
 //   MOONRAKER_URL (default http://127.0.0.1:7125), MOONRAKER_API_KEY or MOONRAKER_API_KEY_FILE
@@ -18,6 +20,7 @@ import { Audit } from './audit.ts';
 import { Bridge } from './bridge.ts';
 import { Clients } from './clients.ts';
 import { Moonraker } from './moonraker.ts';
+import { ensureCertificates } from './setup.ts';
 import { createServer } from './server.ts';
 
 function fail(msg: string): never {
@@ -48,6 +51,18 @@ function read(envVar: string, file: string): string {
 }
 
 const limits = { maxNozzleC: limit('MAX_NOZZLE_C'), maxBedC: limit('MAX_BED_C') };
+if (process.env.BRIDGE_AUTO_INIT === '1') {
+  if (!dir) fail('BRIDGE_AUTO_INIT needs BRIDGE_DIR');
+  try {
+    const created = ensureCertificates(dir, {
+      serverNames: (process.env.BRIDGE_SERVER_NAMES ?? 'printer').split(',').map((n) => n.trim()).filter(Boolean),
+      agent: process.env.BRIDGE_AGENT ?? 'kennel-agent',
+    });
+    if (created.length) console.log(`created certificates in ${dir}: ${created.join(', ')}`);
+  } catch (err) {
+    fail(`certificate setup in ${dir}: ${(err as Error).message}`);
+  }
+}
 const apiKey = process.env.MOONRAKER_API_KEY_FILE
   ? readFileSync(process.env.MOONRAKER_API_KEY_FILE, 'utf8').trim()
   : process.env.MOONRAKER_API_KEY;
