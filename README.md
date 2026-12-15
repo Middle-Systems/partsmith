@@ -1,4 +1,4 @@
-# print-me-this
+# partsmith
 
 *Working name.* An autonomous fabrication agent for your home 3D printer, by MiddleSystems:
 ask for a part, and it designs it (parametric OpenSCAD), checks it, slices it and — with your

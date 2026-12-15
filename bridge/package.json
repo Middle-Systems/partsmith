@@ -1,5 +1,5 @@
 {
-  "name": "@print-me-this/bridge",
+  "name": "@partsmith/bridge",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "@print-me-this/printer": "*",
+    "@partsmith/printer": "*",
     "fastify": "^5.12.9",
     "node-forge": "^1.4.5",
     "undici": "^8.14.1",

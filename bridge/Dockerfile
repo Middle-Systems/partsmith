@@ -1,5 +1,5 @@
-# print-me-this printer bridge.
-# Build from the repo root:   docker build -f bridge/Dockerfile -t print-me-this-bridge .
+# partsmith printer bridge.
+# Build from the repo root:   docker build -f bridge/Dockerfile -t partsmith-bridge .
 # State and certificates live in /data (BRIDGE_DIR): mount a directory or volume there.
 # Pin the base by digest once pulled (docker buildx imagetools inspect node:24-trixie-slim).
 ARG NODE_IMAGE=node:24-trixie-slim

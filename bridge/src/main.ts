@@ -1,4 +1,4 @@
-// print-me-this printer bridge: the agent's MCP server for the printer.
+// partsmith printer bridge: the agent's MCP server for the printer.
 //   node src/main.ts
 // Run by kennel as an MCP container (bridge/README.md), or standalone next to Moonraker.
 //
@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import { Audit } from './audit.ts';
 import { Bridge } from './bridge.ts';
 import { Clients } from './clients.ts';
-import { Moonraker } from '@print-me-this/printer/moonraker';
+import { Moonraker } from '@partsmith/printer/moonraker';
 import { ensureCertificates } from './setup.ts';
 import { createServer } from './server.ts';
 

@@ -38,7 +38,7 @@ function baseCert(pub: forge.pki.PublicKey, days: number, cn: string) {
   cert.validity.notAfter = new Date(Date.now() + days * DAY);
   cert.setSubject([
     { name: 'commonName', value: cn },
-    { name: 'organizationName', value: 'print-me-this' },
+    { name: 'organizationName', value: 'partsmith' },
   ]);
   return cert;
 }
@@ -50,7 +50,7 @@ function finish(cert: forge.pki.Certificate, signer: forge.pki.rsa.PrivateKey, k
   return { key: keyPem, cert: pem, fingerprint: x.fingerprint256, notAfter: new Date(x.validTo).toISOString() };
 }
 
-export function createCA(name = 'print-me-this bridge CA', days = 3650): Issued {
+export function createCA(name = 'partsmith bridge CA', days = 3650): Issued {
   const k = rsaKey();
   const cert = baseCert(k.pub, days, name);
   cert.setIssuer(cert.subject.attributes);

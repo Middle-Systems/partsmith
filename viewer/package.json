@@ -1,5 +1,5 @@
 {
-  "name": "@print-me-this/viewer",
+  "name": "@partsmith/viewer",
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
-    "@print-me-this/printer": "*",
+    "@partsmith/printer": "*",
     "chokidar": "^6.0.1",
     "fastify": "^5.12.9"
   },

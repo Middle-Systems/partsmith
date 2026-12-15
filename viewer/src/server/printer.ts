@@ -11,8 +11,8 @@
 // own copy of the request (file, SHA-256), so starting doesn't depend on the request file later.
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
 import { join } from 'node:path';
-import { checkGcode, type Limits } from '@print-me-this/printer/guard';
-import { Moonraker, type PrinterStatus, type StopResult } from '@print-me-this/printer/moonraker';
+import { checkGcode, type Limits } from '@partsmith/printer/guard';
+import { Moonraker, type PrinterStatus, type StopResult } from '@partsmith/printer/moonraker';
 import type { PrintRequest, Queue, QueueStatus } from '../shared/api.ts';
 import { BadRequest, NotFound, type Workshop } from './workshop.ts';
 

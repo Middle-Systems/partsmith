@@ -5,7 +5,7 @@
 # Anything that weakens isolation lives under `unsafe:`; it is honoured only in this file, and
 # `kennel prepare` lists it every time. See the kennel docs: decisions/0003 and 0006.
 version: 1
-project: print-me-this
+project: partsmith
 
 # Stacks choose toolchains, cache volumes and package-registry allowlists. "auto" re-detects them
 # from marker files whenever you run `kennel init`; or pin the list explicitly:

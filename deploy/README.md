@@ -1,4 +1,4 @@
-# Run print-me-this on your own machine
+# Run partsmith on your own machine
 
 - **Viewer** — a container on your machine at `http://localhost:8080`: designs, and the agent's
   print requests as cards. "Start print" checks the printer and the file, then starts it on

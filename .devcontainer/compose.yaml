@@ -17,7 +17,7 @@
 #
 # The per-session parts (policy, protected-path mounts, secrets) live in
 # .kennel/state/compose.override.yaml, written by `kennel prepare`. Always pass both files.
-name: kennel-print-me-this
+name: kennel-partsmith
 
 networks:
   sandbox:

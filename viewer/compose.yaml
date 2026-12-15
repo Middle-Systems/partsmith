@@ -5,13 +5,13 @@
 #
 # The viewer has no login. Keep the port on 127.0.0.1, or publish it on your LAN (e.g. for a
 # tablet) only on a network you trust — anyone who can reach it can read designs and run renders.
-name: print-me-this
+name: partsmith
 services:
   viewer:
     build:
       context: ..
       dockerfile: viewer/Dockerfile
-    image: print-me-this-viewer
+    image: partsmith-viewer
     ports:
       - "127.0.0.1:${VIEWER_PORT:-5173}:5173"
     volumes:

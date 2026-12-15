@@ -115,7 +115,7 @@ function Sidebar({
   return (
     <nav className="sidebar">
       <a href="#/" className="brand">
-        print-me-this
+        partsmith
       </a>
       <ul className="nav">
         {info?.printer && (

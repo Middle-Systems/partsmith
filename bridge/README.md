@@ -15,7 +15,7 @@ Why and how: [decision 0005](../docs/decisions/0005-printer-bridge-and-print-req
 
 ## Certificates
 ```sh
-export BRIDGE_DIR=/var/lib/print-me-this-bridge     # never inside the workshop repo
+export BRIDGE_DIR=/var/lib/partsmith-bridge     # never inside the workshop repo
 npm run pki -w bridge -- init
 npm run pki -w bridge -- server printer-pi.local 192.168.1.50   # names the agent connects to
 npm run pki -w bridge -- client kennel-agent
@@ -26,7 +26,7 @@ from `issued/`.
 
 ## Run
 `node bridge/src/main.ts` with the certificate files (or `BRIDGE_DIR`), `MOONRAKER_URL`, and the printer's hard limits
-`MAX_NOZZLE_C` / `MAX_BED_C` (required). On a Pi: `bridge/print-me-this-bridge.service`. As a
+`MAX_NOZZLE_C` / `MAX_BED_C` (required). On a Pi: `bridge/partsmith-bridge.service`. As a
 container: `bridge/Dockerfile` (see `deploy/`).
 
 ## Dev, without a printer

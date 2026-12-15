@@ -10,8 +10,8 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { Audit } from './audit.ts';
 import { Bridge } from './bridge.ts';
 import { Clients } from './clients.ts';
-import { startFakeMoonraker } from '@print-me-this/printer/fake-moonraker';
-import { Moonraker } from '@print-me-this/printer/moonraker';
+import { startFakeMoonraker } from '@partsmith/printer/fake-moonraker';
+import { Moonraker } from '@partsmith/printer/moonraker';
 import { createCA, issueClient, issueServer, type Issued } from './pki.ts';
 import { createServer } from './server.ts';
 

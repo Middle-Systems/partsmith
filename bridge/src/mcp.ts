@@ -19,7 +19,7 @@ const INSTRUCTIONS = `Printer bridge for a Klipper/Moonraker 3D printer.
   the user then has to restart Klipper. Never use it as a routine cancel.`;
 
 export function buildMcpServer(bridge: Bridge, client: Client): McpServer {
-  const server = new McpServer({ name: 'print-me-this-printer-bridge', version: '0.2.0' }, { instructions: INSTRUCTIONS });
+  const server = new McpServer({ name: 'partsmith-printer-bridge', version: '0.2.0' }, { instructions: INSTRUCTIONS });
   const who = client.name;
 
   const tool = <S extends z.ZodRawShape>(

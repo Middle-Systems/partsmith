@@ -1,17 +1,17 @@
 # systemd unit for the printer bridge on the Pi.
-#   sudo cp bridge/print-me-this-bridge.service /etc/systemd/system/
+#   sudo cp bridge/partsmith-bridge.service /etc/systemd/system/
 #   (edit paths, user and limits below)
-#   sudo systemctl daemon-reload && sudo systemctl enable --now print-me-this-bridge
+#   sudo systemctl daemon-reload && sudo systemctl enable --now partsmith-bridge
 [Unit]
-Description=print-me-this printer bridge
+Description=partsmith printer bridge
 After=network-online.target moonraker.service
 Wants=network-online.target
 
 [Service]
 User=pi
-WorkingDirectory=/home/pi/print-me-this
+WorkingDirectory=/home/pi/partsmith
 ExecStart=/usr/bin/node bridge/src/main.ts
-Environment=BRIDGE_DIR=/var/lib/print-me-this-bridge
+Environment=BRIDGE_DIR=/var/lib/partsmith-bridge
 Environment=MOONRAKER_URL=http://127.0.0.1:7125
 # The printer's hard limits (PTFE-lined hotend, bed heater rating). Required.
 Environment=MAX_NOZZLE_C=240
@@ -19,7 +19,7 @@ Environment=MAX_BED_C=110
 Environment=PORT=8443
 Restart=on-failure
 # Hardening: the bridge needs its state dir and the network, nothing else.
-StateDirectory=print-me-this-bridge
+StateDirectory=partsmith-bridge
 StateDirectoryMode=0700
 NoNewPrivileges=true
 ProtectSystem=strict

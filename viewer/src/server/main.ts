@@ -1,4 +1,4 @@
-// print-me-this viewer: watches a workshop repo's designs/ and serves the web app + API.
+// partsmith viewer: watches a workshop repo's designs/ and serves the web app + API.
 //   node src/server/main.ts [--dev]
 // Env: WORKSHOP (repo root, default: the repo this viewer lives in), PORT (5173), HOST (0.0.0.0),
 //      VIEWER_WATCH=polling|native (polling: bind mounts from Windows/macOS hosts miss native events),
@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { watch } from 'chokidar';
-import { Moonraker, waitingFor } from '@print-me-this/printer/moonraker';
+import { Moonraker, waitingFor } from '@partsmith/printer/moonraker';
 import { Printer } from './printer.ts';
 import { BadRequest, NotFound, Workshop } from './workshop.ts';
 import { CACHE_DIR, Renderer } from './render.ts';
@@ -42,7 +42,7 @@ if (process.env.MOONRAKER_URL && !(limits.maxNozzleC > 0 && limits.maxBedC > 0))
 }
 const printer = new Printer(
   workshop,
-  resolve(process.env.VIEWER_STATE ?? process.env.VIEWER_CACHE ?? join(tmpdir(), 'print-me-this-viewer')),
+  resolve(process.env.VIEWER_STATE ?? process.env.VIEWER_CACHE ?? join(tmpdir(), 'partsmith-viewer')),
   process.env.MOONRAKER_URL ? new Moonraker(process.env.MOONRAKER_URL, process.env.MOONRAKER_API_KEY) : undefined,
   limits,
 );

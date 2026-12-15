@@ -1,4 +1,4 @@
-# Handoff: print-me-this (working name)
+# Handoff: partsmith
 
 You're picking up a new MiddleSystems open-source project. This file is everything you need from
 the conversation that started it; read it first, then `docs/`.

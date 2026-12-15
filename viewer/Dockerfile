@@ -1,5 +1,5 @@
-# print-me-this viewer: web app + API over a workshop repo, with a current OpenSCAD (Manifold).
-# Build from the repo root:   docker build -f viewer/Dockerfile -t print-me-this-viewer .
+# partsmith viewer: web app + API over a workshop repo, with a current OpenSCAD (Manifold).
+# Build from the repo root:   docker build -f viewer/Dockerfile -t partsmith-viewer .
 # Run with viewer/compose.yaml (mounts the repo read-only, keeps renders in a volume).
 #
 # Pin both bases by digest once pulled, e.g.
