@@ -44,8 +44,10 @@ upload: require-name
 publish:
 	@scripts/moonraker.sh publish $(NAME)
 
+# REASON reaches the shell as an environment variable, so any text (quotes, parentheses) is safe.
+request-print: export REASON := $(REASON)
 request-print: require-name
-	@scripts/moonraker.sh request $(GCODE) $(REASON)
+	@scripts/moonraker.sh request $(GCODE) "$$REASON"
 
 print: require-name
 	@scripts/moonraker.sh print $(GCODE)
