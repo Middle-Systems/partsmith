@@ -24,7 +24,8 @@ agent:
   # true also allows claude.ai MCP connector traffic through the gateway.
   mcp_connectors: false
   # Non-secret environment for the agent. Proxy, loader and kennel variables are refused.
-  # env: {NODE_ENV: development}
+  env:
+    BRIDGE_URL: http://printer:8080   # make publish / make request-print upload via kennel's proxy
   # Extra Debian packages baked into the agent image at build time.
   apt_packages: [openscad, prusa-slicer, xvfb, xauth, admesh]
   # Replace the pinned Debian base. Must be Debian/Ubuntu based and pinned by digest.
@@ -45,7 +46,7 @@ devcontainer:
 
 # Dev-server ports published on 127.0.0.1 through the gateway (`kennel ports ls|add|rm`).
 # The server inside the sandbox must listen on 0.0.0.0, not localhost.
-ports: [5173]
+ports: [5173, 8443]
 
 hardening:
   readonly_rootfs: false
@@ -85,3 +86,19 @@ git:
 #   audit_fail_open: false              # keep allowing connections if the audit log cannot be written
 #   unpinned_base_image: false          # permit agent.base_image without a digest
 #   allow_old_engine: false             # skip the Docker Engine >= 28 requirement (ADR 0001)
+
+mcp:
+  servers:
+    - name: printer
+      remote: "https://192.168.1.207:8765/mcp"
+      tls:
+        ca: bridge_ca
+        client_cert: bridge_agent_cert
+        client_key: bridge_agent_key
+        server_name: printer
+      routes:
+        - { path: /agent/files/, methods: [ PUT ], max_body: 150m }
+      secrets:
+        - {name: bridge_ca, source_file: ~/.config/kennel/print-bridge/ca.crt}
+        - {name: bridge_agent_cert, source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.crt}
+        - {name: bridge_agent_key, source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.key}

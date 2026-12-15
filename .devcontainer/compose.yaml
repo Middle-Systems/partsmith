@@ -1,4 +1,4 @@
-# kennel:generated sha256=83e93474e0e34cf506e2b648290571c83117352d4788ac8b682aa038cc3b6ca7
+# kennel:generated sha256=e5f8cd89edef9c8e7ca57500bb432c66471704db6a350f5165e698e04dcb1e9e
 # Sandbox topology for print-me-this (kennel docs: architecture.md).
 #
 #   agent   --sandbox (internal, host-isolated)-->  gateway  --egress-->  internet
@@ -7,7 +7,15 @@
 # that network is the gateway, which enforces the policy and runs in a separate container the agent
 # cannot modify. Edit .kennel/config.yaml and re-run `kennel init` to change this file.
 #
-# The per-session parts (policy, audit log, protected-path mounts, secrets) live in
+# MCP servers (mcp.servers in .kennel/config.yaml) add, per server:
+#
+#   agent --sandbox--> mcpproxy-NAME --mcp-NAME (internal)--> mcp-NAME --> mcpegress-NAME --egress--> declared targets
+#   agent --sandbox--> mcpproxy-NAME --egress--> the one declared remote endpoint             (remote servers)
+#
+# The agent is never on an mcp-NAME network: kennel's proxy (audit, tool filter) is its only way in,
+# and the egress forwarder (fixed targets only) is the server's only way out.
+#
+# The per-session parts (policy, protected-path mounts, secrets) live in
 # .kennel/state/compose.override.yaml, written by `kennel prepare`. Always pass both files.
 name: kennel-print-me-this
 
@@ -22,7 +30,12 @@ networks:
 
 volumes:
   agent-home: {}
+  audit: {}
+  audit-mcpproxy-printer: {}
+  mcpsecrets-printer: {}
+  cache-bridge-node_modules: {}
   cache-node_modules: {}
+  cache-packages-printer-node_modules: {}
   cache-viewer-node_modules: {}
 
 services:
@@ -39,6 +52,8 @@ services:
       - "5"
       - "--forward-port"
       - "5173"
+      - "--forward-port"
+      - "8443"
       - "--forward-target"
       - "agent"
     networks: [sandbox, egress]
@@ -50,7 +65,12 @@ services:
         published: "5173"
         protocol: tcp
         host_ip: 127.0.0.1
-    user: "${KENNEL_UID:-1000}:${KENNEL_GID:-1000}"
+      - target: 8443
+        published: "8443"
+        protocol: tcp
+        host_ip: 127.0.0.1
+    # kennel's own uid (65532), not yours, so an escape from the gateway does not land as you.
+    user: "65532:65532"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -66,11 +86,12 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      - type: bind
-        source: ${KENNEL_STATE:-../.kennel/state}/audit
+      # The audit log lives in a Docker volume, not on your disk: the image ships /var/log/kennel
+      # owned by 65532 and Docker copies that ownership into the new volume, so it is writable on
+      # every host OS without touching file permissions there. `kennel logs` reads it (ADR 0012).
+      - type: volume
+        source: audit
         target: /var/log/kennel
-        bind:
-          create_host_path: false
 
   agent:
     build:
@@ -83,6 +104,8 @@ services:
     networks: [sandbox]
     depends_on:
       gateway:
+        condition: service_healthy
+      mcpproxy-printer:
         condition: service_healthy
     init: true
     working_dir: /workspace
@@ -98,6 +121,7 @@ services:
       - /tmp:rw,nosuid,nodev,size=1g,mode=1777
     environment:
       ALL_PROXY: "http://gateway:3128"
+      BRIDGE_URL: "http://printer:8080"
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
       DISABLE_AUTOUPDATER: "1"
       DISABLE_ERROR_REPORTING: "1"
@@ -105,14 +129,16 @@ services:
       ENABLE_CLAUDEAI_MCP_SERVERS: "false"
       HTTPS_PROXY: "http://gateway:3128"
       HTTP_PROXY: "http://gateway:3128"
+      KENNEL_STARTED_IMAGE: "${KENNEL_AGENT_IMAGE:-}"
+      KENNEL_STARTED_KENNEL: "${KENNEL_BUILD:-}"
       LANG: "C.UTF-8"
-      NO_PROXY: "gateway,localhost,127.0.0.1"
+      NO_PROXY: "gateway,localhost,127.0.0.1,printer"
       NPM_CONFIG_FUND: "false"
       NPM_CONFIG_UPDATE_NOTIFIER: "false"
       all_proxy: "http://gateway:3128"
       http_proxy: "http://gateway:3128"
       https_proxy: "http://gateway:3128"
-      no_proxy: "gateway,localhost,127.0.0.1"
+      no_proxy: "gateway,localhost,127.0.0.1,printer"
     volumes:
       - type: bind
         source: ${KENNEL_WORKSPACE:-..}
@@ -123,8 +149,89 @@ services:
         source: agent-home
         target: /home/dev
       - type: volume
+        source: cache-bridge-node_modules
+        target: /workspace/bridge/node_modules
+      - type: volume
         source: cache-node_modules
         target: /workspace/node_modules
       - type: volume
+        source: cache-packages-printer-node_modules
+        target: /workspace/packages/printer/node_modules
+      - type: volume
         source: cache-viewer-node_modules
         target: /workspace/viewer/node_modules
+
+  # ---- MCP server "printer" (kennel docs: decisions/0011) ----
+  # The agent reaches it only as http://printer:8080/mcp, through kennel's audit proxy.
+  mcpproxy-printer:
+    image: ${KENNEL_GATEWAY_IMAGE:-kennel-gateway:local}
+    entrypoint: ["/kennel", "mcp-proxy"]
+    command: ["--config", "/etc/kennel/mcp/proxy.json", "--audit-dir", "/var/log/kennel", "--audit-max-size-mb", "50", "--audit-max-files", "5"]
+    healthcheck:
+      test: ["CMD", "/kennel", "mcp-proxy", "healthcheck"]
+      interval: 2s
+      timeout: 3s
+      start_period: 3s
+      retries: 3
+    networks:
+      sandbox:
+        aliases: [printer]
+      # Remote server: the proxy dials exactly one declared endpoint, nothing a request carries.
+      egress: {}
+    depends_on:
+      mcpsecrets-printer:
+        condition: service_healthy
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 256
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ${KENNEL_STATE:-../.kennel/state}/mcp/printer
+        target: /etc/kennel/mcp
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: audit-mcpproxy-printer
+        target: /var/log/kennel
+      # The auth secret and CA file, staged for this proxy's uid by mcpsecrets-printer.
+      - type: volume
+        source: mcpsecrets-printer
+        target: /run/secrets
+        read_only: true
+        volume:
+          nocopy: true
+
+  # Copies printer's secrets into mcpsecrets-printer, owned by 65532:65532 with mode 0400, then
+  # idles. Root with exactly CHOWN (hand the copies over) and DAC_READ_SEARCH (read your 0600
+  # files); no network, read-only root, kennel's own binary only (ADR 0011).
+  mcpsecrets-printer:
+    image: ${KENNEL_GATEWAY_IMAGE:-kennel-gateway:local}
+    entrypoint: ["/kennel", "mcp-secrets"]
+    command: ["--from", "/in", "--to", "/out", "--uid", "65532", "--gid", "65532"]
+    healthcheck:
+      test: ["CMD", "/kennel", "mcp-secrets", "healthcheck", "--to", "/out", "--uid", "65532", "--gid", "65532"]
+      interval: 2s
+      timeout: 3s
+      start_period: 3s
+      retries: 3
+    network_mode: none
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 32m
+    pids_limit: 16
+    restart: unless-stopped
+    volumes:
+      # Your secret files are bind-mounted under /in by .kennel/state/compose.override.yaml.
+      - type: volume
+        source: mcpsecrets-printer
+        target: /out
+        volume:
+          nocopy: true
