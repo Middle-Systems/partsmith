@@ -19,9 +19,9 @@ COPY bridge/src bridge/src
 RUN install -d -o node -g node /data
 ENV NODE_ENV=production \
     BRIDGE_DIR=/data \
-    PORT=8443 \
+    PORT=8765 \
     HOST=0.0.0.0
 USER node
-EXPOSE 8443
+EXPOSE 8765
 ENTRYPOINT ["node"]
 CMD ["bridge/src/main.ts"]

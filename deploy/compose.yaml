@@ -1,26 +1,15 @@
-# print-me-this on your own machine: the viewer and the printer bridge, next to kennel.
+# The viewer on your own machine, next to kennel (which runs the agent and the printer bridge).
 #   1. copy deploy/.env.example to deploy/.env and fill it in
-#   2. create certificates (deploy/README.md), then:
-#      docker compose -f deploy/compose.yaml up -d --build
-# Viewer: http://localhost:8080 · Bridge: https://localhost:7443 (mutual TLS)
+#   2. docker compose -f deploy/compose.yaml up -d --build
+# Viewer: http://localhost:8080 (the kennel sandbox's dev viewer keeps 5173).
 #
-# Ports differ from the kennel sandbox's dev servers (5173, 8443), so both can run at once.
-#
-# Keys stay out of the repo: kennel mounts this repo into the agent's sandbox, so anything here is
-# readable by the agent. The bridge's CA, server key and issued certificates live in the
-# bridge-data Docker volume, and the viewer only mounts designs/, lib/ and config/.
+# The viewer starts prints you approve, so it talks to Moonraker itself. kennel isolates the
+# agent from it — never give a viewer running inside the sandbox these printer settings. It only
+# mounts designs/, lib/ and config/ from the repo.
 name: print-me-this
-
-x-hardening: &hardening
-  read_only: true
-  tmpfs: ["/tmp:size=64m"]
-  cap_drop: [ALL]
-  security_opt: ["no-new-privileges:true"]
-  restart: unless-stopped
 
 services:
   viewer:
-    <<: *hardening
     build: { context: .., dockerfile: viewer/Dockerfile }
     image: print-me-this-viewer
     ports: ["127.0.0.1:${VIEWER_PORT:-8080}:5173"]
@@ -32,30 +21,17 @@ services:
     environment:
       VIEWER_WATCH: polling # Windows/macOS bind mounts deliver no native file events
       VIEWER_STATE: /cache/state # print-request decisions: runtime state, outside the repo
-      # The viewer starts prints you approve, so it talks to the printer itself. The agent can't
-      # reach this viewer (kennel isolates it); never give a viewer inside the sandbox these.
       MOONRAKER_URL: ${MOONRAKER_URL:?set MOONRAKER_URL in deploy/.env}
       MOONRAKER_API_KEY: ${MOONRAKER_API_KEY:-}
       MAX_NOZZLE_C: ${MAX_NOZZLE_C:?set MAX_NOZZLE_C in deploy/.env}
       MAX_BED_C: ${MAX_BED_C:?set MAX_BED_C in deploy/.env}
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     pids_limit: 256
     mem_limit: 2g
-
-  bridge:
-    <<: *hardening
-    build: { context: .., dockerfile: bridge/Dockerfile }
-    image: print-me-this-bridge
-    ports: ["${BRIDGE_BIND:-127.0.0.1}:${BRIDGE_PORT:-7443}:8443"]
-    volumes:
-      - bridge-data:/data # CA, keys, clients.json, approvals, audit log — never in the repo
-    environment:
-      MOONRAKER_URL: ${MOONRAKER_URL:?set MOONRAKER_URL in deploy/.env}
-      MOONRAKER_API_KEY: ${MOONRAKER_API_KEY:-}
-      MAX_NOZZLE_C: ${MAX_NOZZLE_C:?set MAX_NOZZLE_C in deploy/.env}
-      MAX_BED_C: ${MAX_BED_C:?set MAX_BED_C in deploy/.env}
-    pids_limit: 128
-    mem_limit: 512m
+    restart: unless-stopped
 
 volumes:
   viewer-cache: {}
-  bridge-data: {}
