@@ -44,3 +44,7 @@
 - In kennel on Windows the workspace is a 9p bind mount: native file events (inotify) don't
   arrive, so `node --watch`, Vite and chokidar miss changes. The viewer polls by default
   (`VIEWER_WATCH=native` to opt out).
+- Browser → printer bridge with a client certificate works in Chromium on Windows (verified
+  2026-12-15: approve + cancel from the viewer card) using only CORS-simple requests (GET, POST
+  text/plain) — browsers send no client certificate on preflights. Pick the certificate once by
+  opening the bridge URL directly.
