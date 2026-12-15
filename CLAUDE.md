@@ -11,6 +11,10 @@ idea ──► designs/<name>/design.md ──► model.scad ──► out/*.stl
          (spec)                       (OpenSCAD)     make render                 make slice       publish
 ```
 
+0. **Point to the viewer.** Before you start building, tell the user they can follow along in the
+   viewer: it shows each design's spec, model and slice live as you produce them. Because they see
+   them there, don't list output files or paste preview paths in your reports; just summarise
+   what changed and what you checked.
 1. **Spec first.** `make new NAME=<kebab-name>` copies `designs/_template`. Fill in `design.md`:
    purpose, critical dimensions, mating parts, material, print orientation. Ask the user about
    anything that changes the geometry (dimensions, fit, load direction) instead of guessing.
