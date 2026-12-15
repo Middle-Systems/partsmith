@@ -37,9 +37,9 @@ BRIDGE_KEY=bridge/dev-data/issued/dev-agent.key BRIDGE_CA=bridge/dev-data/ca.crt
 request-print NAME=tolerance-test` exercises the whole path.
 
 ## Connecting the agent
-kennel runs the bridge as an MCP server container (`printer`, port 8765) with egress only to
-Moonraker, and gives the agent its client certificate (`CLAUDE_CODE_CLIENT_CERT` /
-`CLAUDE_CODE_CLIENT_KEY`, trusting `NODE_EXTRA_CA_CERTS`). Config and setup:
+kennel connects the agent to the bridge as the `printer` MCP server; kennel's connector presents
+the client certificate (for development the bridge runs as a container on your PC and kennel
+connects to it as a remote; later kennel runs the published image itself). Config and setup:
 [`deploy/README.md`](../deploy/README.md). Secrets arrive as files: `BRIDGE_TLS_CERT_FILE`,
 `BRIDGE_TLS_KEY_FILE`, `BRIDGE_CA_FILE`, `BRIDGE_CLIENTS_FILE`, `MOONRAKER_API_KEY_FILE`. For MCP clients that
 can't present a client certificate themselves, `bridge/src/stdio-proxy.ts` is a stdio MCP server

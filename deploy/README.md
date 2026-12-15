@@ -18,60 +18,44 @@ docker compose -f deploy/compose.yaml up -d --build
 ```
 Open <http://localhost:8080>: the printer line at the top shows Klipper's state.
 
-## 2. Bridge image and certificates (once)
+## 2. Bridge certificates (once)
+The bridge only accepts connections that present a client certificate from its own CA; kennel's
+connector presents it on the agent's behalf.
 ```powershell
-docker build -f bridge/Dockerfile -t ghcr.io/middlesystems/print-bridge:0.1 .
+docker build -f bridge/Dockerfile -t print-bridge:dev .
 $d = "$HOME\.config\kennel\print-bridge"; New-Item -ItemType Directory -Force $d | Out-Null
-function pki { docker run --rm -v "${d}:/data" ghcr.io/middlesystems/print-bridge:0.1 bridge/src/pki-cli.ts @args }
+function pki { docker run --rm -v "${d}:/data" print-bridge:dev bridge/src/pki-cli.ts @args }
 pki init
-pki server printer             # the name the agent connects to
-pki client kennel-agent        # the agent's certificate
+pki server printer <your-PC-LAN-IP>    # every name/IP the connector may use to reach the bridge
+pki client kennel-agent                # the certificate kennel's connector presents
 ```
-kennel pins images by digest: push the image (`docker push ...`) and use the digest it prints.
 
-## 3. kennel (`.kennel/config.yaml`)
-The printer bridge, and the agent's certificate. Secret files reach the containers read-only;
-`path_env` tells the program where.
+## 3. Bridge (development: a container on your PC, kennel connects to it as a remote)
+```powershell
+docker run -d --name print-bridge --restart unless-stopped -p 8765:8765 -v "${d}:/certs:ro" `
+  -e MOONRAKER_URL=http://192.168.1.245:7125 -e MAX_NOZZLE_C=240 -e MAX_BED_C=110 `
+  -e BRIDGE_TLS_CERT_FILE=/certs/server.crt -e BRIDGE_TLS_KEY_FILE=/certs/server.key `
+  -e BRIDGE_CA_FILE=/certs/ca.crt -e BRIDGE_CLIENTS_FILE=/certs/clients.json `
+  print-bridge:dev
+docker logs print-bridge      # "printer bridge ready"
+```
+New build: `docker build ...` again, `docker rm -f print-bridge`, then the `docker run` again.
+Port 8765 is open to your LAN; that's fine because every connection needs the client certificate.
+
+In `.kennel/config.yaml`, the `printer` MCP server is a remote at
+`https://<your-PC-LAN-IP>:8765/mcp`; kennel's connector presents
+`issued/kennel-agent.crt` + `.key` and verifies the bridge with `ca.crt` (server name
+`printer`) — the exact `tls` keys are kennel's. The agent needs one variable so uploads go through
+the connector too:
 ```yaml
-mcp_servers:            # (as named in kennel's docs)
-  - name: printer
-    image: "ghcr.io/middlesystems/print-bridge:0.1@sha256:<digest>"
-    port: 8765
-    path: /mcp
-    env:
-      MOONRAKER_URL: "http://moonraker:7125"
-      MAX_NOZZLE_C: "240"   # examples/printers/ender3pro.md
-      MAX_BED_C: "110"
-    egress:
-      - {name: moonraker, target: "192.168.1.245:7125", note: "Moonraker API"}
-    secrets:
-      - {name: bridge_cert,    source_file: ~/.config/kennel/print-bridge/server.crt,   path_env: BRIDGE_TLS_CERT_FILE}
-      - {name: bridge_key,     source_file: ~/.config/kennel/print-bridge/server.key,   path_env: BRIDGE_TLS_KEY_FILE}
-      - {name: bridge_ca,      source_file: ~/.config/kennel/print-bridge/ca.crt,       path_env: BRIDGE_CA_FILE}
-      - {name: bridge_clients, source_file: ~/.config/kennel/print-bridge/clients.json, path_env: BRIDGE_CLIENTS_FILE}
-      # only if Moonraker needs an API key:
-      # - {name: moonraker_api_key, source_file: ~/.config/kennel/moonraker_api_key, path_env: MOONRAKER_API_KEY_FILE}
-
 agent:
   env:
-    # Claude Code presents this certificate to MCP servers that ask for one, and trusts the CA.
-    CLAUDE_CODE_CLIENT_CERT: /run/secrets/bridge_agent_cert
-    CLAUDE_CODE_CLIENT_KEY: /run/secrets/bridge_agent_key
-    NODE_EXTRA_CA_CERTS: /run/secrets/bridge_ca
-    # make publish / make request-print upload through the bridge with the same certificate
-    BRIDGE_URL: https://printer:8765
-    BRIDGE_CERT: /run/secrets/bridge_agent_cert
-    BRIDGE_KEY: /run/secrets/bridge_agent_key
-    BRIDGE_CA: /run/secrets/bridge_ca
-
-secrets:
-  - {name: bridge_agent_cert, source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.crt}
-  - {name: bridge_agent_key,  source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.key}
-  - {name: bridge_ca,         source_file: ~/.config/kennel/print-bridge/ca.crt}
+    BRIDGE_URL: http://printer:8080   # make publish / make request-print, via kennel's connector
 ```
-Assumptions to check against kennel: the MCP server is reachable as `https://printer:8765/mcp`
-(TLS, host name = `name`) and exempt from the gateway proxy; `agent.env` accepts the
-`CLAUDE_CODE_CLIENT_*` and `NODE_EXTRA_CA_CERTS` variables. Then `kennel prepare` and restart.
+Then on the host: `kennel init`, `kennel up`, `kennel run`.
+
+Later, with a published image (CI, pinned by digest), kennel runs the bridge itself as an image
+with `egress:` to Moonraker — then the printer needs no route from your PC at all.
 
 ## 4. Print requests
 The agent runs `make request-print NAME=<design>`: the G-code goes to the printer through the

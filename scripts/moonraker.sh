@@ -18,8 +18,9 @@
 #
 # Config: config/printer.env or environment (MOONRAKER_URL, MOONRAKER_API_KEY, MOONRAKER_UPLOAD_DIR).
 #
-# Bridge mode (BRIDGE_URL set): uploads go through the printer bridge with the agent's client
-# certificate (BRIDGE_CERT, BRIDGE_KEY, BRIDGE_CA), and the bridge checks every file. Only
+# Bridge mode (BRIDGE_URL set): uploads go through the printer bridge, which checks every file —
+# via kennel's connector (BRIDGE_URL=http://printer:8080, which adds the client certificate), or
+# directly with the agent's certificate (https URL plus BRIDGE_CERT, BRIDGE_KEY, BRIDGE_CA). Only
 # upload/publish/request work here; everything else is the bridge's MCP tools, and the user
 # starts prints from the viewer (docs/decisions/0005).
 set -euo pipefail
@@ -89,13 +90,14 @@ do_upload() { # prints the remote path
   [[ -f "$file" ]] || die "$file not found"
   remote="$(remote_path "$file")"
   if [[ -n "$BRIDGE_URL" ]]; then
-    local cert key ca
-    # Absolute paths: the upload below runs from the file's directory.
-    cert="$(realpath "${BRIDGE_CERT:?BRIDGE_CERT not set}")" key="$(realpath "${BRIDGE_KEY:?BRIDGE_KEY not set}")"
-    ca="$(realpath "${BRIDGE_CA:?BRIDGE_CA not set}")"
+    # Under kennel the connector at BRIDGE_URL (http://printer:8080) adds the client certificate;
+    # talking to the bridge directly, pass it here. Absolute paths: curl runs from the file's dir.
+    local tls=()
+    [[ -n "${BRIDGE_CERT:-}" ]] && tls+=(--cert "$(realpath "$BRIDGE_CERT")" --key "$(realpath "${BRIDGE_KEY:?BRIDGE_KEY not set}")")
+    [[ -n "${BRIDGE_CA:-}" ]] && tls+=(--cacert "$(realpath "$BRIDGE_CA")")
     # The bridge answers 422 with the reason when its guard refuses a file.
     ( cd "$(dirname "$file")" &&
-      curl -sS --fail-with-body --max-time 600 --cert "$cert" --key "$key" --cacert "$ca" \
+      curl -sS --fail-with-body --max-time 600 "${tls[@]}" \
         -T "$(basename "$file")" "${BRIDGE_URL%/}/agent/files/$(jq -rn --arg p "$remote" '$p | split("/") | map(@uri) | join("/")')" >/dev/null
     ) || die "bridge refused or failed to upload $file"
     echo "$remote"
