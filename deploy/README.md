@@ -42,15 +42,27 @@ docker logs print-bridge      # "printer bridge ready"
 New build: `docker build ...` again, `docker rm -f print-bridge`, then the `docker run` again.
 Port 8765 is open to your LAN; that's fine because every connection needs the client certificate.
 
-In `.kennel/config.yaml`, the `printer` MCP server is a remote at
-`https://<your-PC-LAN-IP>:8765/mcp`; kennel's connector presents
-`issued/kennel-agent.crt` + `.key` and verifies the bridge with `ca.crt` (server name
-`printer`) — the exact `tls` keys are kennel's. The agent needs one variable so uploads go through
-the connector too:
+In `.kennel/config.yaml` (kennel's guide: `docs/mcp.md` in the kennel repo). kennel's proxy presents
+the agent certificate, verifies the bridge against the CA and checks the name `printer` even when
+connecting by IP; the key never reaches Claude.
 ```yaml
+mcp:
+  servers:
+    - name: printer
+      remote: "https://<your-PC-LAN-IP>:8765/mcp"
+      tls:
+        ca: bridge_ca
+        client_cert: bridge_agent_cert
+        client_key: bridge_agent_key
+        server_name: printer
+      secrets:
+        - {name: bridge_ca, source_file: ~/.config/kennel/print-bridge/ca.crt}
+        - {name: bridge_agent_cert, source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.crt}
+        - {name: bridge_agent_key, source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.key}
+
 agent:
   env:
-    BRIDGE_URL: http://printer:8080   # make publish / make request-print, via kennel's connector
+    BRIDGE_URL: http://printer:8080   # make publish / make request-print upload via kennel's proxy
 ```
 Then on the host: `kennel init`, `kennel up`, `kennel run`.
 
