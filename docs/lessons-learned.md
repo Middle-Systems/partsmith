@@ -48,3 +48,7 @@
   2026-12-15: approve + cancel from the viewer card) using only CORS-simple requests (GET, POST
   text/plain) — browsers send no client certificate on preflights. Pick the certificate once by
   opening the bridge URL directly.
+- Cancel/pause wait behind Klipper temperature waits: during the start G-code's `M190`/`M109`
+  Klipper processes no new commands, so Moonraker's cancel only took effect once the bed reached
+  its target (first real print through the bridge, 2026-12-15; the bridge call timed out). Only
+  emergency stop (`M112`) bypasses that. "Stop never waits" needs the bridge to handle this.
