@@ -1,5 +1,5 @@
-# kennel:generated sha256=e5f8cd89edef9c8e7ca57500bb432c66471704db6a350f5165e698e04dcb1e9e
-# Sandbox topology for print-me-this (kennel docs: architecture.md).
+# kennel:generated sha256=3f5419980bf8f4ee8d668c8481228743ff30280193dfbdc05bb4f366bd34ba5f
+# Sandbox topology for partsmith (kennel docs: architecture.md).
 #
 #   agent   --sandbox (internal, host-isolated)-->  gateway  --egress-->  internet
 #
@@ -100,7 +100,7 @@ services:
       args:
         UID: "${KENNEL_UID:-1000}"
         GID: "${KENNEL_GID:-1000}"
-    image: kennel-print-me-this-agent:local
+    image: kennel-partsmith-agent:local
     networks: [sandbox]
     depends_on:
       gateway:

@@ -1,5 +1,5 @@
-# kennel:generated sha256=53794bb3f657764b1ef5d5ae51072c89b78a03299610ac6922c5b4e5643d0dc9
-# Agent image for print-me-this.
+# kennel:generated sha256=f0ffd496c04ca9e45a91c0ca321bde6488ce519551064bf6aedd4452d66bfea1
+# Agent image for partsmith.
 # Built on the HOST network (not sandboxed). At run time the container is attached only to the
 # internal `sandbox` network, so it reaches the internet only through the gateway.
 # Every base and toolchain image is pinned by digest (they move only when you upgrade kennel and re-run `kennel init`).
