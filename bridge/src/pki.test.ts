@@ -1,45 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { X509Certificate } from 'node:crypto';
 import { createCA, issueClient, issueServer } from './pki.ts';
 
-const openssl = (() => {
-  try {
-    execFileSync('openssl', ['version']);
-    return true;
-  } catch {
-    return false;
-  }
-})();
+test('server and client certificates chain to the CA with the right usages', () => {
+  const ca = createCA();
+  const caX = new X509Certificate(ca.cert);
+  assert.equal(caX.ca, true);
 
-test('the CA only vouches for its permitted names (checked by OpenSSL)', { skip: !openssl && 'openssl not installed' }, () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pki-test-'));
-  try {
-    const ca = createCA(['printer-pi.local', '192.168.1.0/24', '::1']);
-    writeFileSync(join(dir, 'ca'), ca.cert);
-    const verify = (name: string, pem: string) => {
-      writeFileSync(join(dir, name), pem);
-      try {
-        execFileSync('openssl', ['verify', '-CAfile', join(dir, 'ca'), join(dir, name)], { stdio: 'pipe' });
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    assert.equal(verify('ok', issueServer(ca, ['printer-pi.local', '192.168.1.50', '::1']).cert), true);
-    assert.equal(verify('dns', issueServer(ca, ['bank.example.com']).cert), false);
-    assert.equal(verify('ip', issueServer(ca, ['192.168.2.1']).cert), false);
-    assert.equal(verify('client', issueClient(ca, 'kennel-agent', 'agent').cert), true);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+  const server = new X509Certificate(issueServer(ca, ['printer-pi.local', '192.168.1.50']).cert);
+  assert.ok(server.verify(caX.publicKey) && server.checkIssued(caX));
+  assert.equal(server.subjectAltName, 'DNS:printer-pi.local, IP Address:192.168.1.50');
+  assert.equal(server.checkHost('printer-pi.local'), 'printer-pi.local');
+  assert.equal(server.checkIP('192.168.1.50'), '192.168.1.50');
+  assert.deepEqual(server.keyUsage, ['1.3.6.1.5.5.7.3.1']); // serverAuth
 
-test('rejects malformed permitted names', () => {
-  assert.throws(() => createCA([]));
-  assert.throws(() => createCA(['not a host']));
-  assert.throws(() => createCA(['10.0.0.0/33']));
+  const agent = issueClient(ca, 'kennel-agent');
+  const agentX = new X509Certificate(agent.cert);
+  assert.ok(agentX.verify(caX.publicKey));
+  assert.deepEqual(agentX.keyUsage, ['1.3.6.1.5.5.7.3.2']); // clientAuth
+  assert.equal(agent.fingerprint, agentX.fingerprint256);
+
+  const other = createCA('someone else');
+  assert.equal(agentX.verify(new X509Certificate(other.cert).publicKey), false);
 });

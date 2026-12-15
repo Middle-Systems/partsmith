@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Bed, DesignSummary, RendererInfo } from '../shared/api.ts';
+import type { Bed, DesignSummary, ViewerInfo } from '../shared/api.ts';
 import { api, useServerEvents } from './api.ts';
-import { ApprovalPanel } from './Approvals.tsx';
+import { PrinterPanel } from './PrinterPanel.tsx';
 import { DesignPage } from './DesignPage.tsx';
 
 function useHashDesign(): string | undefined {
@@ -18,7 +18,7 @@ function useHashDesign(): string | undefined {
 export function App() {
   const [designs, setDesigns] = useState<DesignSummary[]>();
   const [bed, setBed] = useState<Bed>({ x: 220, y: 220 });
-  const [info, setInfo] = useState<RendererInfo>();
+  const [info, setInfo] = useState<ViewerInfo>();
   const [error, setError] = useState<string>();
   const [changed, setChanged] = useState<{ design: string; at: number }>();
   const selected = useHashDesign();
@@ -72,7 +72,7 @@ export function App() {
         )}
       </nav>
       <main>
-        {info?.bridgeUrl && <ApprovalPanel bridge={info.bridgeUrl} />}
+        <PrinterPanel configured={info?.printer ?? false} changedAt={changed?.at ?? 0} />
         {selected ? (
           <DesignPage
             key={selected}

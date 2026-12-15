@@ -9,8 +9,7 @@
     "fake-moonraker": "node src/fake-moonraker.ts",
     "pki": "node src/pki-cli.ts",
     "typecheck": "tsc",
-    "test": "node --test \"src/**/*.test.ts\"",
-    "dev:request": "node src/dev-request.ts"
+    "test": "node --test \"src/**/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

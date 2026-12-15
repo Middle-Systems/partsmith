@@ -1,15 +1,11 @@
-// clients.json: which client certificates the bridge accepts, and in which role.
+// clients.json: which client certificates (agents) the bridge accepts.
 // A certificate signed by the CA but not listed here gets nothing; deleting an entry revokes it
 // on the next request (the file is re-read when it changes). Any read or parse error means no
 // clients at all: fail closed.
 import { readFileSync, statSync, writeFileSync, renameSync } from 'node:fs';
 
-export const ROLES = ['agent', 'operator'] as const;
-export type Role = (typeof ROLES)[number];
-
 export interface Client {
   name: string;
-  role: Role;
   fingerprint: string; // SHA-256, AA:BB:... as reported by Node's TLS
   notAfter: string;
   issued: string;
@@ -60,7 +56,7 @@ export class Clients {
       const data = JSON.parse(readFileSync(this.path, 'utf8')) as { clients?: unknown };
       if (!Array.isArray(data.clients)) throw new Error('clients.json: "clients" must be an array');
       for (const c of data.clients as Client[]) {
-        if (typeof c?.fingerprint !== 'string' || !ROLES.includes(c.role) || typeof c.name !== 'string') {
+        if (typeof c?.fingerprint !== 'string' || typeof c.name !== 'string') {
           throw new Error(`clients.json: invalid entry ${JSON.stringify(c)}`);
         }
         byFingerprint.set(c.fingerprint.toUpperCase(), { ...c, fingerprint: c.fingerprint.toUpperCase() });

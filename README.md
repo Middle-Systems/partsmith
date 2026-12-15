@@ -43,9 +43,9 @@ viewer has no login, so only publish it on a network you trust. Pin the base ima
 (see the top of `viewer/Dockerfile`).
 
 ## Printer bridge
-Runs on the Pi next to Moonraker; the agent's only way to the printer. Mutual-TLS certificates
-separate the agent (look, upload, request, pause/cancel) from you (approve in the viewer).
-Setup, dev mode without a printer, and agent connection: [`bridge/README.md`](bridge/README.md).
+The agent's only way to the printer (look, guarded upload, pause/cancel), authenticated with a
+client certificate. Prints start from the viewer: the agent requests, you click "Start print".
+Run both on your machine: [`deploy/README.md`](deploy/README.md); details: [`bridge/README.md`](bridge/README.md).
 
 ## Your printer
 `config/slicer/default.ini` and the fit values in `lib/common.scad` are **examples** from the

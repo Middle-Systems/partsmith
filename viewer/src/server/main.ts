@@ -4,14 +4,20 @@
 //      VIEWER_WATCH=polling|native (polling: bind mounts from Windows/macOS hosts miss native events),
 //      VIEWER_CACHE (directory for slider renders; default designs/<name>/out/.viewer),
 //      OPENSCAD (binary), OPENSCAD_BACKEND (default: manifold when supported),
-//      BRIDGE_URL (printer bridge, e.g. https://printer-pi.local:8443, for approval cards)
+//      MOONRAKER_URL, MOONRAKER_API_KEY, MAX_NOZZLE_C, MAX_BED_C: the printer, for print requests
+//        (never set these for a viewer running inside the agent's sandbox: the agent could click),
+//      VIEWER_STATE (runtime state, outside the repo; default: VIEWER_CACHE or the temp dir),
+//      VIEWER_HOSTS (host names the viewer answers to; default localhost,127.0.0.1,[::1])
 import Fastify, { type FastifyReply } from 'fastify';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { watch } from 'chokidar';
-import { NotFound, Workshop } from './workshop.ts';
+import { Moonraker } from '../../../bridge/src/moonraker.ts';
+import { Printer } from './printer.ts';
+import { BadRequest, NotFound, Workshop } from './workshop.ts';
 import { CACHE_DIR, Renderer } from './render.ts';
 import type { RenderRequest, ServerEvent } from '../shared/api.ts';
 
@@ -27,6 +33,38 @@ const renderer = new Renderer(workshop, {
   cacheRoot: process.env.VIEWER_CACHE ? resolve(process.env.VIEWER_CACHE) : undefined,
 });
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' } });
+
+const limit = (name: string) => (process.env[name] ? Number(process.env[name]) : NaN);
+const limits = { maxNozzleC: limit('MAX_NOZZLE_C'), maxBedC: limit('MAX_BED_C') };
+if (process.env.MOONRAKER_URL && !(limits.maxNozzleC > 0 && limits.maxBedC > 0)) {
+  console.error('MOONRAKER_URL is set: MAX_NOZZLE_C and MAX_BED_C (the printer\'s hard limits) are required too');
+  process.exit(1);
+}
+const printer = new Printer(
+  workshop,
+  resolve(process.env.VIEWER_STATE ?? process.env.VIEWER_CACHE ?? join(tmpdir(), 'print-me-this-viewer')),
+  process.env.MOONRAKER_URL ? new Moonraker(process.env.MOONRAKER_URL, process.env.MOONRAKER_API_KEY) : undefined,
+  limits,
+);
+
+// Only answer to our own host names (defeats DNS rebinding), and only accept state-changing
+// requests from our own page as JSON (a form or script on another site can't send that).
+const hosts = new Set(
+  (process.env.VIEWER_HOSTS ?? 'localhost,127.0.0.1,[::1]').split(',').map((h) => h.trim().toLowerCase()),
+);
+app.addHook('onRequest', async (req, reply) => {
+  const hostname = (req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '');
+  if (!hosts.has(hostname)) return reply.code(421).send({ error: `unknown host ${hostname} (VIEWER_HOSTS)` });
+  if (req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE') {
+    const origin = req.headers.origin;
+    if (origin && origin.replace(/^https?:\/\//, '').toLowerCase() !== (req.headers.host ?? '').toLowerCase()) {
+      return reply.code(403).send({ error: 'cross-site request refused' });
+    }
+    if (!(req.headers['content-type'] ?? '').startsWith('application/json')) {
+      return reply.code(415).send({ error: 'send JSON' });
+    }
+  }
+});
 
 app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
   if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.message });
@@ -56,8 +94,37 @@ type P<T = object> = { Params: { name: string } & T };
 
 app.get('/api/designs', () => workshop.list());
 app.get('/api/bed', () => workshop.bed());
-const bridgeUrl = process.env.BRIDGE_URL?.replace(/\/$/, '');
-app.get('/api/info', async () => ({ ...(await renderer.info()), ...(bridgeUrl ? { bridgeUrl } : {}) }));
+app.get('/api/info', async () => ({ ...(await renderer.info()), printer: printer.configured }));
+
+// --- Printer and print requests ---------------------------------------------------------------
+app.get('/api/printer', async () => ({ configured: printer.configured, status: await printer.status().catch(() => undefined) }));
+app.get('/api/print-requests', () => printer.pending());
+app.post<P & { Body: { key: string; action: 'approve' | 'deny'; bedClear?: boolean } }>(
+  '/api/designs/:name/print-request',
+  {
+    schema: {
+      body: {
+        type: 'object',
+        required: ['key', 'action'],
+        properties: { key: { type: 'string' }, action: { enum: ['approve', 'deny'] }, bedClear: { type: 'boolean' } },
+      },
+    },
+  },
+  async (req) => {
+    const { name } = req.params;
+    const { key, action, bedClear } = req.body;
+    req.log.info({ design: name, action }, 'print request decision');
+    const result = action === 'approve' ? await printer.approve(name, key, bedClear === true) : await printer.deny(name, key);
+    emit({ type: 'changed', design: name });
+    return result;
+  },
+);
+app.post<{ Params: { action: string } }>('/api/printer/:action', async (req) => {
+  if (req.params.action === 'pause') await printer.pause();
+  else if (req.params.action === 'cancel') await printer.cancel();
+  else throw new BadRequest('pause or cancel');
+  return { ok: true };
+});
 app.get<P>('/api/designs/:name', (req) => workshop.get(req.params.name));
 app.get<P<{ file: string }>>('/api/designs/:name/out/:file', (req, reply) =>
   sendFile(reply, workshop.outPath(req.params.name, req.params.file)),

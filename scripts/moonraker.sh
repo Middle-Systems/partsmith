@@ -10,6 +10,8 @@
 #                             config/print-folders.conf; anything else to $MOONRAKER_UPLOAD_DIR
 #   publish [design...] [--dry-run]  Upload every sliced design (or the named ones) that way;
 #                             skips the "archive" folder. --dry-run only prints the plan
+#   request <file.gcode> [reason]  Upload, then ask the user to print it: writes
+#                             out/print-request.json, which the viewer shows as a card
 #   print <file.gcode> [--yes]  Upload and start; asks for confirmation unless --yes
 #   start <remote-path> [--yes] Start a file already on the printer
 #   pause | resume | cancel   Control the current job
@@ -18,8 +20,8 @@
 #
 # Bridge mode (BRIDGE_URL set): uploads go through the printer bridge with the agent's client
 # certificate (BRIDGE_CERT, BRIDGE_KEY, BRIDGE_CA), and the bridge checks every file. Only
-# upload/publish work here; everything else is the bridge's MCP tools, and starting a print is a
-# request the user approves in the viewer (docs/decisions/0005).
+# upload/publish/request work here; everything else is the bridge's MCP tools, and the user
+# starts prints from the viewer (docs/decisions/0005).
 set -euo pipefail
 shopt -s inherit_errexit 2>/dev/null || true   # make $(...) stop on errors too (bash >= 4.4)
 
@@ -118,7 +120,7 @@ do_start() {
 cmd="${1:-}"; shift || true
 if [[ -n "$BRIDGE_URL" ]]; then
   case "$cmd" in
-    upload|publish|"") ;;
+    upload|publish|request|"") ;;
     *) die "bridge mode: '$cmd' is not available here — use the bridge's MCP tools (printer_status, list_files, request_print, pause_print, ...); prints start only after the user approves" ;;
   esac
 fi
@@ -158,6 +160,17 @@ case "$cmd" in
         else r="$(do_upload "$f")"; echo "uploaded: $r"; fi   # assignment: stop on failure
       done
     done
+    ;;
+  request)
+    file="${1:?usage: request <file.gcode> [reason]}"; shift
+    [[ "$(realpath "$file")" =~ /designs/[^/]+/out/[^/]+\.gcode$ ]] || die "request needs a design's G-code (designs/<name>/out/*.gcode)"
+    remote="$(do_upload "$file")"
+    # Runtime state, not source: out/ is generated and gitignored.
+    jq -n --arg file "$remote" --arg local "${file##*/}" --arg sha "$(sha256sum "$file" | cut -d' ' -f1)" \
+      --arg reason "$*" --arg at "$(date -u +%FT%TZ)" \
+      '{file: $file, local: $local, sha256: $sha, reason: $reason, requestedAt: $at}' \
+      > "$(dirname "$file")/print-request.json"
+    echo "requested: $remote — the user starts it from the viewer"
     ;;
   print)
     file="${1:?usage: print <file.gcode> [--yes]}"; shift

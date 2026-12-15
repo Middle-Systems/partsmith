@@ -1,11 +1,16 @@
 # Run print-me-this on your own machine
 
-The viewer and the printer bridge as two containers (Docker Desktop), talking to Moonraker on
-your printer's Pi over the LAN. The kennel sandbox keeps working alongside (different ports).
+The viewer and the printer bridge as two containers (Docker Desktop), next to kennel:
+- **Viewer** — `http://localhost:8080`. Shows designs, and the agent's print requests as cards;
+  "Start print" checks the printer and the file, then starts it on Moonraker.
+- **Bridge** — the agent's only way to the printer (look, guarded upload, pause/cancel), over
+  mutual TLS with the agent's client certificate. kennel connects the agent to it.
 
-> **Keys never go in this repo.** kennel mounts the repo into the agent's sandbox; a key or
-> operator certificate in here would let the agent approve its own prints. Bridge state lives
-> in the `bridge-data` Docker volume; copy your certificate to a folder *outside* the repo.
+The agent can't reach the viewer (kennel isolates the sandbox), so only you can start a print.
+
+> **Keys never go in this repo.** kennel mounts the repo into the agent's sandbox. The bridge's
+> CA and keys live in the `bridge-data` Docker volume; the viewer only mounts `designs/`, `lib/`
+> and `config/`.
 
 All commands: PowerShell, from the repo root.
 
@@ -15,39 +20,24 @@ Copy-Item deploy\.env.example deploy\.env
 notepad deploy\.env          # MOONRAKER_URL = the address Mainsail uses, port 7125
 ```
 
-## 2. Certificates (once)
+## 2. Bridge certificates (once)
 ```powershell
 function pki { docker compose -f deploy/compose.yaml run --rm --no-deps bridge bridge/src/pki-cli.ts @args }
-# The CA can only ever vouch for these names, so trusting it can't be abused for other sites.
-pki init --names "localhost,127.0.0.1,::1,host.docker.internal"
-pki server localhost 127.0.0.1 ::1 host.docker.internal
-pki client jack --role operator      # prints the .p12 password once — keep it for step 4
-pki client kennel-agent --role agent
+pki init
+pki server localhost 127.0.0.1 host.docker.internal
+pki client kennel-agent      # the agent's certificate; kennel passes it to the agent's connection
 ```
 
 ## 3. Start
 ```powershell
 docker compose -f deploy/compose.yaml up -d --build
-```
-
-## 4. Import your operator certificate (outside the repo)
-```powershell
-$out = "$HOME\print-me-this-certs"; New-Item -ItemType Directory -Force $out | Out-Null
-$me = "jack"
-docker compose -f deploy/compose.yaml cp bridge:/data/ca.crt "$out\ca.crt"
-docker compose -f deploy/compose.yaml cp "bridge:/data/issued/$me.p12" "$out\$me.p12"
-Import-Certificate -FilePath "$out\ca.crt" -CertStoreLocation Cert:\CurrentUser\Root
-Import-PfxCertificate -FilePath "$out\$me.p12" -CertStoreLocation Cert:\CurrentUser\My -Password (Read-Host -AsSecureString "p12 password")
-Remove-Item "$out\$me.p12"
-docker compose -f deploy/compose.yaml exec bridge rm "/data/issued/$me.p12" "/data/issued/$me.key"
-```
-Restart Edge/Chrome, open <https://localhost:7443/whoami> once and pick your certificate, then
-open the viewer at <http://localhost:8080>.
-
-## 5. Check
-```powershell
-docker compose -f deploy/compose.yaml ps            # both "healthy"/"running"
+docker compose -f deploy/compose.yaml ps            # both running
 docker compose -f deploy/compose.yaml logs bridge   # "printer bridge ready"
 ```
-The printer line at the top of the viewer shows Klipper's state and temperatures from your
-printer. Stop: `docker compose -f deploy/compose.yaml down` (the volume keeps certificates).
+Open <http://localhost:8080>: the printer line at the top shows Klipper's state and temperatures.
+
+## 4. Print requests
+The agent runs `make request-print NAME=<design>`: the G-code goes to the printer through the
+bridge, and a card appears in the viewer. Tick "The bed is clear", then **Start print**.
+
+Stop: `docker compose -f deploy/compose.yaml down` (the volumes keep certificates and state).

@@ -16,8 +16,6 @@ Environment=MOONRAKER_URL=http://127.0.0.1:7125
 # The printer's hard limits (PTFE-lined hotend, bed heater rating). Required.
 Environment=MAX_NOZZLE_C=240
 Environment=MAX_BED_C=110
-# Where the viewer runs (for the approval cards), comma-separated.
-Environment=VIEWER_ORIGINS=http://homeserver.local:5173
 Environment=PORT=8443
 Restart=on-failure
 # Hardening: the bridge needs its state dir and the network, nothing else.

@@ -31,8 +31,13 @@ services:
       - viewer-cache:/cache
     environment:
       VIEWER_WATCH: polling # Windows/macOS bind mounts deliver no native file events
-      # The browser talks to the bridge directly, so this is the address *your browser* uses.
-      BRIDGE_URL: https://localhost:${BRIDGE_PORT:-7443}
+      VIEWER_STATE: /cache/state # print-request decisions: runtime state, outside the repo
+      # The viewer starts prints you approve, so it talks to the printer itself. The agent can't
+      # reach this viewer (kennel isolates it); never give a viewer inside the sandbox these.
+      MOONRAKER_URL: ${MOONRAKER_URL:?set MOONRAKER_URL in deploy/.env}
+      MOONRAKER_API_KEY: ${MOONRAKER_API_KEY:-}
+      MAX_NOZZLE_C: ${MAX_NOZZLE_C:?set MAX_NOZZLE_C in deploy/.env}
+      MAX_BED_C: ${MAX_BED_C:?set MAX_BED_C in deploy/.env}
     pids_limit: 256
     mem_limit: 2g
 
@@ -48,7 +53,6 @@ services:
       MOONRAKER_API_KEY: ${MOONRAKER_API_KEY:-}
       MAX_NOZZLE_C: ${MAX_NOZZLE_C:?set MAX_NOZZLE_C in deploy/.env}
       MAX_BED_C: ${MAX_BED_C:?set MAX_BED_C in deploy/.env}
-      VIEWER_ORIGINS: http://localhost:${VIEWER_PORT:-8080},http://127.0.0.1:${VIEWER_PORT:-8080}
     pids_limit: 128
     mem_limit: 512m
 

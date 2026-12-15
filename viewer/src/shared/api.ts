@@ -48,7 +48,25 @@ export type RenderQuality = 'draft' | 'full';
 export interface RendererInfo {
   version: string; // OpenSCAD version
   backend: string; // geometry backend passed as --backend, or "default"
-  bridgeUrl?: string; // printer bridge, for approval cards (the browser talks to it directly)
+}
+
+export interface ViewerInfo extends RendererInfo {
+  printer: boolean; // a printer is configured: print requests can be approved here
+}
+
+/** designs/<name>/out/print-request.json, written by `make request-print`, plus the decision. */
+export interface PrintRequest {
+  design: string;
+  key: string; // identifies this request (design, file hash, time)
+  file: string; // path on the printer
+  local?: string; // the G-code file in out/
+  sha256: string;
+  reason?: string;
+  requestedAt: string;
+  decision?: 'approved' | 'denied';
+  decidedAt?: string;
+  ok?: boolean; // for approvals: did the print start
+  result?: string;
 }
 
 export interface RenderRequest {

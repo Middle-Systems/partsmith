@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import type { Bed, Design, DesignSummary, ParamValue, RenderQuality, RenderResult, RendererInfo, ServerEvent } from '../shared/api.ts';
+import type { PrinterStatus } from '../../../bridge/src/moonraker.ts';
+import type { Bed, Design, DesignSummary, ParamValue, PrintRequest, RenderQuality, RenderResult, ServerEvent, ViewerInfo } from '../shared/api.ts';
 
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -9,17 +10,21 @@ async function json<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+const post = <T>(url: string, body: unknown) =>
+  fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then(json<T>);
+
 export const api = {
   designs: () => fetch('/api/designs').then(json<DesignSummary[]>),
   design: (name: string) => fetch(`/api/designs/${name}`).then(json<Design>),
   bed: () => fetch('/api/bed').then(json<Bed>),
-  info: () => fetch('/api/info').then(json<RendererInfo>),
+  info: () => fetch('/api/info').then(json<ViewerInfo>),
+  printer: () => fetch('/api/printer').then(json<{ configured: boolean; status?: PrinterStatus }>),
+  printRequests: () => fetch('/api/print-requests').then(json<PrintRequest[]>),
+  decide: (r: PrintRequest, action: 'approve' | 'deny', bedClear = false) =>
+    post<PrintRequest>(`/api/designs/${r.design}/print-request`, { key: r.key, action, bedClear }),
+  printerAction: (action: 'pause' | 'cancel') => post<{ ok: boolean }>(`/api/printer/${action}`, {}),
   render: (name: string, params: Record<string, ParamValue>, quality: RenderQuality) =>
-    fetch(`/api/designs/${name}/render`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ params, quality }),
-    }).then(json<RenderResult>),
+    post<RenderResult>(`/api/designs/${name}/render`, { params, quality }),
   outUrl: (name: string, file: string, mtime: number) => `/api/designs/${name}/out/${file}?v=${Math.round(mtime)}`,
 };
 

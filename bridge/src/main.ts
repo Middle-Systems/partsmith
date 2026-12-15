@@ -2,14 +2,13 @@
 //   node src/main.ts
 // Env:
 //   BRIDGE_DIR        state + certificates (default ./bridge-data): server.key, server.crt, ca.crt,
-//                     clients.json (from `npm run pki`), approvals.json, audit.jsonl
+//                     clients.json (from `npm run pki`), audit.jsonl — never inside the workshop repo
 //   MAX_NOZZLE_C, MAX_BED_C   the printer's hard limits — required, no defaults
 //   MOONRAKER_URL     default http://127.0.0.1:7125;  MOONRAKER_API_KEY optional
-//   VIEWER_ORIGINS    comma-separated origins of the viewer, e.g. http://127.0.0.1:5173
 //   PORT (8443), HOST (0.0.0.0)
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { Approvals, Audit } from './approvals.ts';
+import { Audit } from './audit.ts';
 import { Bridge } from './bridge.ts';
 import { Clients } from './clients.ts';
 import { Moonraker } from './moonraker.ts';
@@ -38,14 +37,12 @@ const read = (f: string) => {
 const bridge = new Bridge(
   new Moonraker(process.env.MOONRAKER_URL ?? 'http://127.0.0.1:7125', process.env.MOONRAKER_API_KEY),
   limits,
-  new Approvals(join(dir, 'approvals.json')),
   new Audit(join(dir, 'audit.jsonl')),
 );
 const app = await createServer({
   bridge,
   clients: new Clients(join(dir, 'clients.json')),
   tls: { key: read('server.key'), cert: read('server.crt'), ca: read('ca.crt') },
-  viewerOrigins: (process.env.VIEWER_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
 });
 await app.listen({ port: Number(process.env.PORT ?? 8443), host: process.env.HOST ?? '0.0.0.0' });
 app.log.info({ dir, limits }, 'printer bridge ready');

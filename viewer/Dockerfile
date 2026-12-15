@@ -42,6 +42,8 @@ COPY --from=deps /app/node_modules node_modules
 COPY --from=build /app/viewer/dist viewer/dist
 COPY viewer/package.json viewer/
 COPY viewer/src viewer/src
+# The Moonraker client and the G-code guard are shared with the printer bridge.
+COPY bridge/src/moonraker.ts bridge/src/guard.ts bridge/src/
 
 ENV NODE_ENV=production \
     WORKSHOP=/workshop \
