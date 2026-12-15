@@ -55,6 +55,8 @@ mcp:
         client_cert: bridge_agent_cert
         client_key: bridge_agent_key
         server_name: printer
+      routes:   # uploads (make publish / make request-print) besides /mcp
+        - {path: /agent/files/, methods: [PUT], max_body: 150m}
       secrets:
         - {name: bridge_ca, source_file: ~/.config/kennel/print-bridge/ca.crt}
         - {name: bridge_agent_cert, source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.crt}
