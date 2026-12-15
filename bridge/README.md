@@ -32,6 +32,11 @@ Import-PfxCertificate -FilePath bridge\dev-data\issued\dev-operator.p12 -CertSto
 viewer at `http://localhost:5173`. `npm run dev:request -w bridge` creates a print request to
 approve. Firefox keeps its own store: import both under Settings → Certificates.
 
+> Dev mode only: `bridge/dev-data/` is inside the repo, so the agent in the sandbox can read the
+> dev operator key. That's acceptable because the dev bridge only ever talks to the fake
+> Moonraker. For a real printer use [`deploy/`](../deploy/README.md) (keys in a Docker volume)
+> or the Pi setup below — never keys inside the repo.
+
 ## On the Pi
 
 ```sh

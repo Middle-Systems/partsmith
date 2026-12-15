@@ -1,0 +1,57 @@
+# print-me-this on your own machine: the viewer and the printer bridge, next to kennel.
+#   1. copy deploy/.env.example to deploy/.env and fill it in
+#   2. create certificates (deploy/README.md), then:
+#      docker compose -f deploy/compose.yaml up -d --build
+# Viewer: http://localhost:8080 · Bridge: https://localhost:7443 (mutual TLS)
+#
+# Ports differ from the kennel sandbox's dev servers (5173, 8443), so both can run at once.
+#
+# Keys stay out of the repo: kennel mounts this repo into the agent's sandbox, so anything here is
+# readable by the agent. The bridge's CA, server key and issued certificates live in the
+# bridge-data Docker volume, and the viewer only mounts designs/, lib/ and config/.
+name: print-me-this
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs: ["/tmp:size=64m"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  viewer:
+    <<: *hardening
+    build: { context: .., dockerfile: viewer/Dockerfile }
+    image: print-me-this-viewer
+    ports: ["127.0.0.1:${VIEWER_PORT:-8080}:5173"]
+    volumes:
+      - ../designs:/workshop/designs:ro
+      - ../lib:/workshop/lib:ro
+      - ../config:/workshop/config:ro
+      - viewer-cache:/cache
+    environment:
+      VIEWER_WATCH: polling # Windows/macOS bind mounts deliver no native file events
+      # The browser talks to the bridge directly, so this is the address *your browser* uses.
+      BRIDGE_URL: https://localhost:${BRIDGE_PORT:-7443}
+    pids_limit: 256
+    mem_limit: 2g
+
+  bridge:
+    <<: *hardening
+    build: { context: .., dockerfile: bridge/Dockerfile }
+    image: print-me-this-bridge
+    ports: ["${BRIDGE_BIND:-127.0.0.1}:${BRIDGE_PORT:-7443}:8443"]
+    volumes:
+      - bridge-data:/data # CA, keys, clients.json, approvals, audit log — never in the repo
+    environment:
+      MOONRAKER_URL: ${MOONRAKER_URL:?set MOONRAKER_URL in deploy/.env}
+      MOONRAKER_API_KEY: ${MOONRAKER_API_KEY:-}
+      MAX_NOZZLE_C: ${MAX_NOZZLE_C:?set MAX_NOZZLE_C in deploy/.env}
+      MAX_BED_C: ${MAX_BED_C:?set MAX_BED_C in deploy/.env}
+      VIEWER_ORIGINS: http://localhost:${VIEWER_PORT:-8080},http://127.0.0.1:${VIEWER_PORT:-8080}
+    pids_limit: 128
+    mem_limit: 512m
+
+volumes:
+  viewer-cache: {}
+  bridge-data: {}
