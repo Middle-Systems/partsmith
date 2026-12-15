@@ -29,6 +29,10 @@ idea ──► designs/<name>/design.md ──► model.scad ──► out/*.stl
 ## Rules
 - **The user starts prints.** Never start a print, heat, move axes, change `printer.cfg` or flash
   firmware without the user's explicit OK for that specific action. Uploading is fine.
+- With the printer bridge (`bridge/`, decision 0005), printing, preheating and resuming are
+  *requests* the user approves in the viewer: call `request_print` etc., then `approval_status`;
+  never assume approval or try to reach the printer another way. `pause_print` / `cancel_print`
+  are always available — use them the moment something looks wrong.
 - Ask which filament is loaded before slicing for a print.
 - Respect the printer's hard limits (nozzle/bed max) — `slice.sh` rejects G-code above
   `MAX_NOZZLE_C` / `MAX_BED_C`; set them for the printer in use.

@@ -3,7 +3,8 @@
 // Env: WORKSHOP (repo root, default: the repo this viewer lives in), PORT (5173), HOST (0.0.0.0),
 //      VIEWER_WATCH=polling|native (polling: bind mounts from Windows/macOS hosts miss native events),
 //      VIEWER_CACHE (directory for slider renders; default designs/<name>/out/.viewer),
-//      OPENSCAD (binary), OPENSCAD_BACKEND (default: manifold when supported)
+//      OPENSCAD (binary), OPENSCAD_BACKEND (default: manifold when supported),
+//      BRIDGE_URL (printer bridge, e.g. https://printer-pi.local:8443, for approval cards)
 import Fastify, { type FastifyReply } from 'fastify';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
@@ -55,7 +56,8 @@ type P<T = object> = { Params: { name: string } & T };
 
 app.get('/api/designs', () => workshop.list());
 app.get('/api/bed', () => workshop.bed());
-app.get('/api/info', () => renderer.info());
+const bridgeUrl = process.env.BRIDGE_URL?.replace(/\/$/, '');
+app.get('/api/info', async () => ({ ...(await renderer.info()), ...(bridgeUrl ? { bridgeUrl } : {}) }));
 app.get<P>('/api/designs/:name', (req) => workshop.get(req.params.name));
 app.get<P<{ file: string }>>('/api/designs/:name/out/:file', (req, reply) =>
   sendFile(reply, workshop.outPath(req.params.name, req.params.file)),

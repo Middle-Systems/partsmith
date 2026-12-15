@@ -10,3 +10,7 @@ config/printer.env
 # Node
 node_modules/
 dist/
+
+# Printer bridge state, certificates and keys
+bridge-data/
+bridge/dev-data/

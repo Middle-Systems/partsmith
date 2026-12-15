@@ -33,6 +33,8 @@ Plus `lib/` (shared OpenSCAD), `config/slicer/` (profile + filament overlays),
 `config/print-folders.conf` (printer folder per design).
 
 ## Printer bridge: tiers
+Implemented in `bridge/`; identities, approvals and the browser side are in decision 0005.
+
 | Tier | Actions | Rule |
 |------|---------|------|
 | Look | status, temperatures, files, history, camera snapshot | always |

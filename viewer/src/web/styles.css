@@ -115,3 +115,30 @@ main { padding: 16px 20px; min-width: 0; }
 .overlay .hint { opacity: 0.6; }
 .support-note { color: #4cdc6a; font-style: normal; }
 .sidebar .engine { color: var(--muted); font-size: 11px; margin: 14px 16px 0; }
+
+/* Printer bridge: status line and approval cards */
+.muted { color: var(--muted); }
+button.link { background: none; border: none; padding: 0; color: var(--accent); text-decoration: underline; }
+button.danger { border-color: #6b2e2b; color: var(--error); }
+.approvals { margin-bottom: 14px; }
+.printer-line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13px; padding: 6px 0; }
+.printer-line a { color: var(--accent); }
+.printer-line .stop { margin-left: auto; display: flex; gap: 6px; }
+.approval-card {
+  display: flex; gap: 14px; background: #1f2a2a; border: 1px solid #2f5553; border-radius: 6px;
+  padding: 12px 14px; margin: 8px 0;
+}
+.approval-card img { width: 120px; height: 120px; object-fit: contain; background: #fff; border-radius: 4px; flex: none; }
+.approval-card .body { flex: 1; min-width: 0; }
+.approval-card header { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.approval-card h3 { margin: 0; font-size: 15px; }
+.approval-card .reason { margin: 6px 0; font-style: italic; }
+.approval-card dl { margin: 6px 0; display: grid; grid-template-columns: auto 1fr; gap: 1px 12px; font-size: 13px; }
+.approval-card dl div { display: contents; }
+.approval-card dt { color: var(--muted); } .approval-card dd { margin: 0; }
+.approval-card .checks { list-style: none; margin: 6px 0; padding: 0; font-size: 13px; }
+.approval-card .checks .ok { color: #6fcf7f; }
+.approval-card .bed-clear { display: flex; gap: 6px; align-items: center; margin: 8px 0; font-weight: 500; }
+.approval-card .actions { display: flex; gap: 8px; }
+.approval-card button.approve { background: #2f6f4f; border-color: #3d8a63; }
+.approvals .recent { list-style: none; margin: 4px 0; padding: 0; font-size: 13px; color: var(--muted); }

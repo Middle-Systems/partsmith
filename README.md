@@ -42,6 +42,11 @@ The repo is mounted read-only; renders live in a volume. The port is bound to 12
 viewer has no login, so only publish it on a network you trust. Pin the base images by digest
 (see the top of `viewer/Dockerfile`).
 
+## Printer bridge
+Runs on the Pi next to Moonraker; the agent's only way to the printer. Mutual-TLS certificates
+separate the agent (look, upload, request, pause/cancel) from you (approve in the viewer).
+Setup, dev mode without a printer, and agent connection: [`bridge/README.md`](bridge/README.md).
+
 ## Your printer
 `config/slicer/default.ini` and the fit values in `lib/common.scad` are **examples** from the
 reference Ender 3 Pro (`examples/printers/ender3pro.md`). Run `designs/first-layer-test` and

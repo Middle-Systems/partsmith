@@ -7,3 +7,8 @@
 .devcontainer
 designs
 config/printer.env
+# Never let private keys or bridge state into an image
+bridge/dev-data
+bridge-data
+**/*.key
+**/*.p12

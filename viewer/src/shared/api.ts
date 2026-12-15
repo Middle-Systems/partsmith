@@ -48,6 +48,7 @@ export type RenderQuality = 'draft' | 'full';
 export interface RendererInfo {
   version: string; // OpenSCAD version
   backend: string; // geometry backend passed as --backend, or "default"
+  bridgeUrl?: string; // printer bridge, for approval cards (the browser talks to it directly)
 }
 
 export interface RenderRequest {

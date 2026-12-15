@@ -15,6 +15,11 @@
 #   pause | resume | cancel   Control the current job
 #
 # Config: config/printer.env or environment (MOONRAKER_URL, MOONRAKER_API_KEY, MOONRAKER_UPLOAD_DIR).
+#
+# Bridge mode (BRIDGE_URL set): uploads go through the printer bridge with the agent's client
+# certificate (BRIDGE_CERT, BRIDGE_KEY, BRIDGE_CA), and the bridge checks every file. Only
+# upload/publish work here; everything else is the bridge's MCP tools, and starting a print is a
+# request the user approves in the viewer (docs/decisions/0005).
 set -euo pipefail
 shopt -s inherit_errexit 2>/dev/null || true   # make $(...) stop on errors too (bash >= 4.4)
 
@@ -26,6 +31,7 @@ env_url="${MOONRAKER_URL:-}" env_key="${MOONRAKER_API_KEY:-}" env_dir="${MOONRAK
 MOONRAKER_URL="${env_url:-${MOONRAKER_URL:-}}"
 MOONRAKER_API_KEY="${env_key:-${MOONRAKER_API_KEY:-}}"
 MOONRAKER_UPLOAD_DIR="${env_dir:-${MOONRAKER_UPLOAD_DIR:-agent}}"
+BRIDGE_URL="${BRIDGE_URL:-}"
 
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -80,6 +86,19 @@ do_upload() { # prints the remote path
   local file="$1" remote
   [[ -f "$file" ]] || die "$file not found"
   remote="$(remote_path "$file")"
+  if [[ -n "$BRIDGE_URL" ]]; then
+    local cert key ca
+    # Absolute paths: the upload below runs from the file's directory.
+    cert="$(realpath "${BRIDGE_CERT:?BRIDGE_CERT not set}")" key="$(realpath "${BRIDGE_KEY:?BRIDGE_KEY not set}")"
+    ca="$(realpath "${BRIDGE_CA:?BRIDGE_CA not set}")"
+    # The bridge answers 422 with the reason when its guard refuses a file.
+    ( cd "$(dirname "$file")" &&
+      curl -sS --fail-with-body --max-time 600 --cert "$cert" --key "$key" --cacert "$ca" \
+        -T "$(basename "$file")" "${BRIDGE_URL%/}/agent/files/$(jq -rn --arg p "$remote" '$p | split("/") | map(@uri) | join("/")')" >/dev/null
+    ) || die "bridge refused or failed to upload $file"
+    echo "$remote"
+    return
+  fi
   # Upload from the file's own directory with a bare file name: on Windows (Git Bash) curl is a
   # native program and doesn't understand /d/... paths inside a -F form value.
   ( cd "$(dirname "$file")" &&
@@ -97,6 +116,12 @@ do_start() {
 }
 
 cmd="${1:-}"; shift || true
+if [[ -n "$BRIDGE_URL" ]]; then
+  case "$cmd" in
+    upload|publish|"") ;;
+    *) die "bridge mode: '$cmd' is not available here — use the bridge's MCP tools (printer_status, list_files, request_print, pause_print, ...); prints start only after the user approves" ;;
+  esac
+fi
 case "$cmd" in
   info)
     api GET /server/info | jq '.result | {klippy_state, moonraker_version, components}'

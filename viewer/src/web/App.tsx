@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Bed, DesignSummary, RendererInfo } from '../shared/api.ts';
 import { api, useServerEvents } from './api.ts';
+import { ApprovalPanel } from './Approvals.tsx';
 import { DesignPage } from './DesignPage.tsx';
 
 function useHashDesign(): string | undefined {
@@ -71,6 +72,7 @@ export function App() {
         )}
       </nav>
       <main>
+        {info?.bridgeUrl && <ApprovalPanel bridge={info.bridgeUrl} />}
         {selected ? (
           <DesignPage
             key={selected}

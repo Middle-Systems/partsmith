@@ -3,6 +3,11 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "type": "module",
-  "workspaces": ["viewer"],
-  "engines": { "node": ">=22" }
+  "workspaces": [
+    "viewer",
+    "bridge"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
 }
