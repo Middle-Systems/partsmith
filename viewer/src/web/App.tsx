@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ActivePrint, Bed, DesignSummary, Queue, ViewerInfo } from '../shared/api.ts';
-import { waitingFor } from '../../../bridge/src/moonraker.ts';
 import { api, useServerEvents } from './api.ts';
 import { DesignPage } from './DesignPage.tsx';
 import { HomePage } from './HomePage.tsx';
@@ -171,7 +170,7 @@ export function printerState(print?: ActivePrint): { label: string; tone: 'idle'
   if (!s) return { label: 'offline', tone: 'error' };
   if (s.klippy !== 'ready') return { label: `Klipper ${s.klippy}`, tone: 'error' };
   if (s.job === 'printing') {
-    if (waitingFor(s) && s.printSeconds < 1) return { label: 'heating', tone: 'busy' };
+    if (print?.waiting && s.printSeconds < 1) return { label: 'heating', tone: 'busy' };
     return { label: `printing ${Math.floor(s.progress * 100)} %`, tone: 'busy' };
   }
   if (s.job === 'paused') return { label: 'paused', tone: 'warn' };

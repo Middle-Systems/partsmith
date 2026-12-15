@@ -9,6 +9,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY bridge/package.json bridge/
 COPY viewer/package.json viewer/
+COPY packages/printer/package.json packages/printer/
 RUN npm ci -w bridge --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE}
@@ -16,6 +17,8 @@ WORKDIR /app
 COPY --from=deps /app/node_modules node_modules
 COPY bridge/package.json bridge/
 COPY bridge/src bridge/src
+COPY packages/printer/package.json packages/printer/
+COPY packages/printer/src packages/printer/src
 RUN install -d -o node -g node /data
 ENV NODE_ENV=production \
     BRIDGE_DIR=/data \

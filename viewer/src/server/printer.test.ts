@@ -4,8 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startFakeMoonraker } from '../../../bridge/src/fake-moonraker.ts';
-import { Moonraker } from '../../../bridge/src/moonraker.ts';
+import { startFakeMoonraker } from '@print-me-this/printer/fake-moonraker';
+import { Moonraker } from '@print-me-this/printer/moonraker';
 import { Printer } from './printer.ts';
 import { Workshop } from './workshop.ts';
 

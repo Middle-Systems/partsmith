@@ -2,7 +2,6 @@
 // the stop controls. Pause/cancel answer within seconds (queued during a heat-up wait).
 import { useState } from 'react';
 import type { ActivePrint, Bed } from '../shared/api.ts';
-import { waitingFor } from '../../../bridge/src/moonraker.ts';
 import { printerState } from './App.tsx';
 import { api } from './api.ts';
 import { GcodeView } from './GcodeView.tsx';
@@ -29,7 +28,7 @@ export function PrintPage({ print, bed, onChange }: { print?: ActivePrint; bed: 
 
   const active = ['printing', 'paused'].includes(s.job);
   const heating = s.bed.target > 0 || s.extruder.target > 0;
-  const wait = waitingFor(s);
+  const wait = print.waiting;
   const pct = Math.floor(s.progress * 100);
   const remaining = s.printSeconds > 60 && s.progress > 0.02 ? (s.printSeconds / s.progress) * (1 - s.progress) : undefined;
   const r = print.request;

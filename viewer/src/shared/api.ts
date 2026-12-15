@@ -1,8 +1,19 @@
 // Shapes exchanged between the viewer's server and web app.
 import type { Param, ParamValue } from './customizer.ts';
-import type { PrinterStatus } from '../../../bridge/src/moonraker.ts';
 
-export type { Param, ParamValue, PrinterStatus };
+export type { Param, ParamValue };
+
+/** The printer as the viewer's API reports it (the server fills it from Moonraker). */
+export interface PrinterStatus {
+  klippy: string; // ready | startup | shutdown | error | disconnected
+  job: string; // standby | printing | paused | complete | cancelled | error
+  file?: string;
+  progress: number; // 0..1, position in the file
+  printSeconds: number;
+  extruder: { temp: number; target: number };
+  bed: { temp: number; target: number };
+  message?: string;
+}
 
 export interface DesignSummary {
   name: string;
@@ -82,6 +93,7 @@ export interface Queue {
 export interface ActivePrint {
   configured: boolean;
   status?: PrinterStatus;
+  waiting?: string; // what a temperature wait is holding Klipper on ("…the bed to reach 70 °C")
   request?: PrintRequest; // the queue entry the current file was started from, if any
 }
 

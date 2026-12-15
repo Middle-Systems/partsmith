@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { watch } from 'chokidar';
-import { Moonraker } from '../../../bridge/src/moonraker.ts';
+import { Moonraker, waitingFor } from '@print-me-this/printer/moonraker';
 import { Printer } from './printer.ts';
 import { BadRequest, NotFound, Workshop } from './workshop.ts';
 import { CACHE_DIR, Renderer } from './render.ts';
@@ -100,7 +100,8 @@ app.get('/api/info', async () => ({ ...(await renderer.info()), printer: printer
 app.get('/api/printer', async (): Promise<ActivePrint> => {
   const status = await printer.status().catch(() => undefined);
   const request = status?.file ? await printer.startedFor(status.file) : undefined;
-  return { configured: printer.configured, ...(status ? { status } : {}), ...(request ? { request } : {}) };
+  const waiting = status ? waitingFor(status) : undefined;
+  return { configured: printer.configured, ...(status ? { status } : {}), ...(waiting ? { waiting } : {}), ...(request ? { request } : {}) };
 });
 app.get('/api/queue', () => printer.queue());
 app.post<{ Body: { key: string; action: 'accept' | 'dismiss' | 'start' | 'up' | 'down'; bedClear?: boolean } }>(

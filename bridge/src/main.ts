@@ -19,7 +19,7 @@ import { join, resolve } from 'node:path';
 import { Audit } from './audit.ts';
 import { Bridge } from './bridge.ts';
 import { Clients } from './clients.ts';
-import { Moonraker } from './moonraker.ts';
+import { Moonraker } from '@print-me-this/printer/moonraker';
 import { ensureCertificates } from './setup.ts';
 import { createServer } from './server.ts';
 

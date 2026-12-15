@@ -16,10 +16,9 @@ FROM node AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY viewer/package.json viewer/
+COPY packages/printer/package.json packages/printer/
 RUN npm ci -w viewer --no-audit --no-fund
 COPY viewer/ viewer/
-# Shared with the printer bridge (the web app uses the Moonraker status helpers too).
-COPY bridge/src/moonraker.ts bridge/src/guard.ts bridge/src/
 RUN npm run build -w viewer
 
 # --- Production dependencies only ----------------------------------------------------------------
@@ -27,6 +26,7 @@ FROM node AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY viewer/package.json viewer/
+COPY packages/printer/package.json packages/printer/
 RUN npm ci -w viewer --omit=dev --no-audit --no-fund
 
 # --- Runtime: OpenSCAD's own Debian image plus the node binary -----------------------------------
@@ -44,8 +44,9 @@ COPY --from=deps /app/node_modules node_modules
 COPY --from=build /app/viewer/dist viewer/dist
 COPY viewer/package.json viewer/
 COPY viewer/src viewer/src
-# The Moonraker client and the G-code guard are shared with the printer bridge.
-COPY bridge/src/moonraker.ts bridge/src/guard.ts bridge/src/
+# Shared with the printer bridge: Moonraker client, G-code guard (a workspace package).
+COPY packages/printer/package.json packages/printer/
+COPY packages/printer/src packages/printer/src
 
 ENV NODE_ENV=production \
     WORKSHOP=/workshop \

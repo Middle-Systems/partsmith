@@ -6,8 +6,8 @@
 // printer.cfg, firmware and deletes are not implemented at all. Every rule lives in code, not in
 // prompts; callers pass the verified client name for the audit log.
 import type { Audit } from './audit.ts';
-import { checkGcode, type GuardResult, type Limits } from './guard.ts';
-import type { Moonraker, StopResult } from './moonraker.ts';
+import { checkGcode, type GuardResult, type Limits } from '@print-me-this/printer/guard';
+import type { Moonraker, StopResult } from '@print-me-this/printer/moonraker';
 
 export class BridgeError extends Error {
   readonly statusCode: number;

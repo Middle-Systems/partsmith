@@ -41,7 +41,7 @@ test('rejects over-limit temperatures, config/firmware commands and unsliced fil
   assert.equal(checkGcode(`${header}; M109 S300\n;SAVE_CONFIG\n`, limits).ok, true);
 });
 
-const sliced = new URL('../../designs/tolerance-test/out/tolerance-test.gcode', import.meta.url);
+const sliced = new URL('../../../designs/tolerance-test/out/tolerance-test.gcode', import.meta.url);
 test('the pipeline output passes', { skip: !existsSync(sliced) && 'tolerance-test not sliced' }, () => {
   const r = checkGcode(readFileSync(sliced, 'utf8'), limits);
   assert.deepEqual(r.problems, []);

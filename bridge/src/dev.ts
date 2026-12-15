@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { Audit } from './audit.ts';
 import { Bridge } from './bridge.ts';
 import { Clients } from './clients.ts';
-import { startFakeMoonraker } from './fake-moonraker.ts';
-import { Moonraker } from './moonraker.ts';
+import { startFakeMoonraker } from '@print-me-this/printer/fake-moonraker';
+import { Moonraker } from '@print-me-this/printer/moonraker';
 import { createCA, issueClient, issueServer } from './pki.ts';
 import { createServer } from './server.ts';
 

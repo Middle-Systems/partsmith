@@ -1,0 +1,16 @@
+{
+  "name": "@print-me-this/printer",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Printer-side code shared by the bridge and the viewer's server: Moonraker client, G-code guard, a fake Moonraker for tests.",
+  "exports": {
+    "./moonraker": "./src/moonraker.ts",
+    "./guard": "./src/guard.ts",
+    "./fake-moonraker": "./src/fake-moonraker.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "node --test \"src/**/*.test.ts\""
+  }
+}
