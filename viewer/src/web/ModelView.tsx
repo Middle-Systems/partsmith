@@ -11,7 +11,7 @@ interface Loaded {
   box: THREE.Box3;
 }
 
-export function ModelView({ url, bed, fitKey }: { url?: string; bed: Bed; fitKey: string }) {
+export function ModelView({ url, bed, fitKey, color }: { url?: string; bed: Bed; fitKey: string; color: string }) {
   const [model, setModel] = useState<Loaded>();
   const [error, setError] = useState<string>();
 
@@ -50,7 +50,7 @@ export function ModelView({ url, bed, fitKey }: { url?: string; bed: Bed; fitKey
         {model && (
           <ZUp>
             <mesh geometry={model.geometry}>
-              <meshStandardMaterial color="#3fa7a3" roughness={0.55} metalness={0.05} />
+              <meshStandardMaterial color={color} roughness={0.55} metalness={0.05} />
             </mesh>
           </ZUp>
         )}

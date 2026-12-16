@@ -1,9 +1,11 @@
 // The print queue: the agent's requests wait here for the user. Accept puts one in the queue;
 // the user orders the queue and starts each print, confirming the bed is clear.
 import { useEffect, useState } from 'react';
-import type { ActivePrint, GcodeInfo, PrintRequest, Queue } from '../shared/api.ts';
+import type { ActivePrint, Design, PrintRequest, Queue } from '../shared/api.ts';
 import { ago, printerState } from './App.tsx';
 import { api } from './api.ts';
+import { Plate } from './art.tsx';
+import { filamentStyle } from './filament.ts';
 
 export function QueuePage({ queue, print, onChange }: { queue: Queue; print?: ActivePrint; onChange: () => void }) {
   const [error, setError] = useState<string>();
@@ -32,7 +34,7 @@ export function QueuePage({ queue, print, onChange }: { queue: Queue; print?: Ac
           <p className="empty">No requests. The agent asks for a print with `make request-print`.</p>
         )}
         {queue.requested.map((r) => (
-          <article key={r.key} className="queue-card request">
+          <article key={r.key} className="queue-card request" style={filamentStyle(r.design)}>
             <Summary r={r} />
             <div className="actions">
               <button className="primary" onClick={() => act(r.key, 'accept')}>
@@ -49,7 +51,7 @@ export function QueuePage({ queue, print, onChange }: { queue: Queue; print?: Ac
         {queue.queued.length === 0 && <p className="empty">Nothing queued.</p>}
         <ol className="queue-list">
           {queue.queued.map((r, i) => (
-            <li key={r.key} className="queue-card">
+            <li key={r.key} className="queue-card" style={filamentStyle(r.design)}>
               <span className="position">{i + 1}</span>
               <Summary r={r} compact />
               <div className="actions">
@@ -76,7 +78,7 @@ export function QueuePage({ queue, print, onChange }: { queue: Queue; print?: Ac
           <h2>Recent</h2>
           <ul className="recent-list">
             {queue.recent.map((r) => (
-              <li key={r.key}>
+              <li key={r.key} style={filamentStyle(r.design)}>
                 <span className={`badge ${r.status === 'started' ? 'ok' : ''}`}>{r.status}</span>
                 <a href={`#/d/${r.design}`}>{r.design}</a>
                 <small className="muted">
@@ -139,18 +141,20 @@ function StartButton({
 
 /** The request plus what the slicer said about its G-code. */
 function Summary({ r, compact }: { r: PrintRequest; compact?: boolean }) {
-  const [g, setG] = useState<GcodeInfo>();
+  const [d, setD] = useState<Design>();
   useEffect(() => {
-    api.design(r.design).then((d) => setG(d.gcodes.find((x) => x.name === r.local)), () => {});
-  }, [r.design, r.local]);
+    api.design(r.design).then(setD, () => {});
+  }, [r.design]);
+  const g = d?.gcodes.find((x) => x.name === r.local);
   const facts = [
     g?.printTime,
-    g?.filamentG !== undefined ? `${g.filamentG} g${g.filamentType ? ` ${g.filamentType}` : ''}` : undefined,
+    g?.filamentG !== undefined ? `${g.filamentG} g` : undefined,
     g?.nozzleC !== undefined ? `${g.nozzleC}/${g.bedC} °C` : undefined,
   ].filter(Boolean);
   return (
     <div className="summary">
-      {g?.thumbnail ? <img src={g.thumbnail} alt="" /> : <span className="noimg" />}
+      {/* The design's preview, like everywhere else (the slicer's thumbnail can be blank). */}
+      <Plate src={d?.hasPreview ? api.outUrl(r.design, 'preview.png', d.updated) : undefined} />
       <div>
         <a href={`#/d/${r.design}`}>
           <strong>{r.design}</strong>
@@ -159,8 +163,17 @@ function Summary({ r, compact }: { r: PrintRequest; compact?: boolean }) {
           {' '}
           {r.file} · requested {ago(Date.parse(r.requestedAt))}
         </small>
-        {facts.length > 0 && <div className="facts">{facts.join(' · ')}</div>}
-        {!compact && r.reason && <p className="reason">“{r.reason}”</p>}
+        {(g?.filamentType || facts.length > 0) && (
+          <div className="facts">
+            {g?.filamentType && <em className="badge fil">{g.filamentType}</em>}
+            {facts.map((f) => (
+              <em key={f} className="badge">
+                {f}
+              </em>
+            ))}
+          </div>
+        )}
+        {!compact && r.reason && <p className="reason">{r.reason}</p>}
       </div>
     </div>
   );

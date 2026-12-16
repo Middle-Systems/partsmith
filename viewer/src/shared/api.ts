@@ -22,6 +22,7 @@ export interface DesignSummary {
   hasPreview: boolean;
   stale: boolean; // model.scad is newer than its STL
   updated: number; // newest mtime (ms) among the design's files
+  slice?: Pick<GcodeInfo, 'printTime' | 'filamentG' | 'filamentType'>; // from out/<name>.gcode
 }
 
 export interface OutFile {

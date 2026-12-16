@@ -4,6 +4,8 @@ import remarkGfm from 'remark-gfm';
 import type { Bed, Design, GcodeInfo, ParamValue, PrintRequest, Queue, RenderResult } from '../shared/api.ts';
 import { ago } from './App.tsx';
 import { api } from './api.ts';
+import { Plate } from './art.tsx';
+import { filamentOf, filamentStyle } from './filament.ts';
 import { GcodeView } from './GcodeView.tsx';
 import { ModelView } from './ModelView.tsx';
 import { ParamPanel } from './ParamPanel.tsx';
@@ -98,9 +100,12 @@ export function DesignPage({
   const changes = Object.entries(overrides);
   const gcodeTab = design.gcodes.find((g) => g.name === view); // undefined → model (also if the file went away)
   return (
-    <div className="design">
+    <div className="design" style={filamentStyle(name)}>
       <header>
-        <h2>{design.name}</h2>
+        <h2>
+          <span className="swatch" title={`${filamentOf(name).name}, this project's colour`} />
+          {design.name}
+        </h2>
         <span className="badge">{design.folder}</span>
         {design.stale && !fresh && (
           <button className="badge warn" onClick={() => setFresh(true)} title="Render the current model.scad">
@@ -131,7 +136,7 @@ export function DesignPage({
               fitKey={`${name}/${gcodeTab.name}`}
             />
           ) : (
-            <ModelView url={stlUrl} bed={bed} fitKey={name} />
+            <ModelView url={stlUrl} bed={bed} fitKey={name} color={filamentOf(name).hex} />
           )}
           {render.status === 'error' && (
             <pre className="messages error">{render.messages.join('\n') || 'Render failed'}</pre>
@@ -286,7 +291,7 @@ function GcodeCard({ g, folder }: { g: GcodeInfo; folder: string }) {
   ];
   return (
     <div className="gcode">
-      {g.thumbnail && <img src={g.thumbnail} alt="" />}
+      {g.thumbnail && <Plate src={g.thumbnail} />}
       <div>
         <strong>{g.name}</strong>
         <dl>

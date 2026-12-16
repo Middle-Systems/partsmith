@@ -98,6 +98,8 @@ export class Workshop {
       this.outFiles(name),
     ]);
     const mtimes = [model, readme].filter((s) => s !== undefined).map((s) => s.mtimeMs);
+    const gcode = out.find((f) => f.name === `${name}.gcode`);
+    const g = gcode && (await this.gcodeInfo(name, gcode));
     return {
       name,
       calibration: dir.startsWith(join(this.root, 'calibration')),
@@ -105,6 +107,7 @@ export class Workshop {
       hasPreview: preview !== undefined,
       stale: stl !== undefined && stl.mtimeMs < model.mtimeMs,
       updated: Math.max(...mtimes, ...out.map((f) => f.mtime)),
+      ...(g && { slice: { printTime: g.printTime, filamentG: g.filamentG, filamentType: g.filamentType } }),
     };
   }
 

@@ -4,6 +4,8 @@ import { useState } from 'react';
 import type { ActivePrint, Bed } from '../shared/api.ts';
 import { printerState } from './App.tsx';
 import { api } from './api.ts';
+import { Spool } from './art.tsx';
+import { filamentStyle } from './filament.ts';
 import { GcodeView } from './GcodeView.tsx';
 
 export function PrintPage({ print, bed, onChange }: { print?: ActivePrint; bed: Bed; onChange: () => void }) {
@@ -21,10 +23,21 @@ export function PrintPage({ print, bed, onChange }: { print?: ActivePrint; bed: 
   };
 
   if (!print) return <p className="empty page">Loading…</p>;
-  if (!print.configured) return <p className="empty page">No printer configured for this viewer (MOONRAKER_URL).</p>;
+  if (!print.configured)
+    return (
+      <PrintEmpty title="No printer connected">
+        This viewer has no printer configured (<code>MOONRAKER_URL</code>). The agent's sandbox never gets one: prints
+        are started from the viewer you run next to your printer.
+      </PrintEmpty>
+    );
   const s = print.status;
   const state = printerState(print);
-  if (!s) return <p className="error page">The printer isn't reachable.</p>;
+  if (!s)
+    return (
+      <PrintEmpty title="Can't reach the printer" error>
+        Check that it's on and that Moonraker is running. This page reconnects by itself.
+      </PrintEmpty>
+    );
 
   const active = ['printing', 'paused'].includes(s.job);
   const heating = s.bed.target > 0 || s.extruder.target > 0;
@@ -34,7 +47,7 @@ export function PrintPage({ print, bed, onChange }: { print?: ActivePrint; bed: 
   const r = print.request;
 
   return (
-    <div className="page print">
+    <div className="page print" style={r ? filamentStyle(r.design) : undefined}>
       <header className="page-head">
         <h1>{active ? (r ? r.design : s.file) : 'Printer'}</h1>
         <span className={`chip ${state.tone}`}>{state.label}</span>
@@ -125,6 +138,23 @@ export function PrintPage({ print, bed, onChange }: { print?: ActivePrint; bed: 
             </p>
           )}
         </section>
+      </div>
+    </div>
+  );
+}
+
+function PrintEmpty({ title, error, children }: { title: string; error?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="page">
+      <header className="page-head">
+        <h1>Printer</h1>
+      </header>
+      <div className="empty-state">
+        <Spool />
+        <div>
+          <h3 className={error ? 'error' : undefined}>{title}</h3>
+          <p>{children}</p>
+        </div>
       </div>
     </div>
   );

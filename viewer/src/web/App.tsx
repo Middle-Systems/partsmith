@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ActivePrint, Bed, DesignSummary, Queue, ViewerInfo } from '../shared/api.ts';
 import { api, useServerEvents } from './api.ts';
+import { BrandMark, Plate, PrinterIcon, QueueIcon } from './art.tsx';
+import { filamentStyle } from './filament.ts';
 import { DesignPage } from './DesignPage.tsx';
 import { HomePage } from './HomePage.tsx';
 import { PrintPage } from './PrintPage.tsx';
@@ -115,20 +117,27 @@ function Sidebar({
   return (
     <nav className="sidebar">
       <a href="#/" className="brand">
+        <BrandMark />
         partsmith
       </a>
       <ul className="nav">
         {info?.printer && (
           <li className={route.page === 'print' ? 'active' : undefined}>
             <a href="#/print">
-              <span>Active print</span>
+              <span>
+                <PrinterIcon />
+                Active print
+              </span>
               <PrinterChip print={print} />
             </a>
           </li>
         )}
         <li className={route.page === 'queue' ? 'active' : undefined}>
           <a href="#/queue">
-            <span>Queue</span>
+            <span>
+              <QueueIcon />
+              Queue
+            </span>
             {waiting > 0 && <em className="count" title="requests waiting for you">{waiting}</em>}
             {queue.queued.length > 0 && <small>{queue.queued.length} queued</small>}
           </a>
@@ -156,13 +165,13 @@ function ProjectList({ route, designs }: { route: Route; designs?: DesignSummary
   return (
     <ul className="projects">
       {designs?.map((d) => (
-        <li key={d.name} className={route.page === 'design' && route.name === d.name ? 'active' : undefined}>
+        <li
+          key={d.name}
+          className={route.page === 'design' && route.name === d.name ? 'active' : undefined}
+          style={filamentStyle(d.name)}
+        >
           <a href={`#/d/${d.name}`}>
-            {d.hasPreview ? (
-              <img src={api.outUrl(d.name, 'preview.png', d.updated)} alt="" loading="lazy" />
-            ) : (
-              <span className="noimg" />
-            )}
+            <Plate src={d.hasPreview ? api.outUrl(d.name, 'preview.png', d.updated) : undefined} />
             <span>
               <strong>{d.name}</strong>
               <small>

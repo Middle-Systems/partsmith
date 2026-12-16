@@ -24,16 +24,16 @@ export function Stage({ bed, children }: { bed: Bed; children: ReactNode }) {
     // Render on demand: a static scene costs nothing, and software-rendered WebGL (the agent's
     // browser) stays responsive. Controls and prop changes invalidate; manual moves must too.
     <Canvas frameloop="demand" camera={{ fov: 35, near: 1, far: 5000, position: [150, 150, 250] }}>
-      <color attach="background" args={['#1d2025']} />
-      <hemisphereLight args={['#ffffff', '#445', 1.4]} />
+      <color attach="background" args={['#1c1814']} />
+      <hemisphereLight args={['#fff6ec', '#3a2f26', 1.3]} />
       <directionalLight position={[200, 400, 300]} intensity={1.6} />
       <directionalLight position={[-300, 100, -200]} intensity={0.5} />
       <Grid
         args={[bed.x, bed.y]}
         cellSize={10}
         sectionSize={50}
-        cellColor="#3a3f47"
-        sectionColor="#5b6470"
+        cellColor="#3a3129"
+        sectionColor="#5e4f41"
         cellThickness={0.6}
         sectionThickness={1}
         position={[0, -0.01, 0]}
