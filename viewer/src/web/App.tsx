@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { ActivePrint, Bed, DesignSummary, Queue, ViewerInfo } from '../shared/api.ts';
+import type { ActivePrint, AsksState, Bed, DesignSummary, Queue, ViewerInfo } from '../shared/api.ts';
 import { api, useServerEvents } from './api.ts';
-import { BrandMark, Plate, PrinterIcon, QueueIcon } from './art.tsx';
+import { BrandMark, ChatIcon, Plate, PrinterIcon, QueueIcon } from './art.tsx';
 import { filamentStyle } from './filament.ts';
+import { AsksPage } from './AsksPage.tsx';
 import { DesignPage } from './DesignPage.tsx';
 import { HomePage } from './HomePage.tsx';
 import { PrintPage } from './PrintPage.tsx';
 import { QueuePage } from './QueuePage.tsx';
 
-export type Route = { page: 'home' } | { page: 'print' } | { page: 'queue' } | { page: 'design'; name: string };
+export type Route = { page: 'home' } | { page: 'print' } | { page: 'queue' } | { page: 'asks' } | { page: 'design'; name: string };
 
 function readRoute(): Route {
   const h = location.hash;
   if (h === '#/print') return { page: 'print' };
   if (h === '#/queue') return { page: 'queue' };
+  if (h === '#/asks') return { page: 'asks' };
   const d = /^#\/d\/([a-z0-9-]+)$/.exec(h);
   return d ? { page: 'design', name: d[1] } : { page: 'home' };
 }
@@ -29,6 +31,7 @@ function useRoute(): Route {
 }
 
 const EMPTY_QUEUE: Queue = { requested: [], queued: [], recent: [] };
+const NO_ASKS: AsksState = { configured: false, asks: [], notes: [] };
 
 export function App() {
   const route = useRoute();
@@ -37,6 +40,7 @@ export function App() {
   const [info, setInfo] = useState<ViewerInfo>();
   const [print, setPrint] = useState<ActivePrint>();
   const [queue, setQueue] = useState<Queue>(EMPTY_QUEUE);
+  const [asks, setAsks] = useState<AsksState>(NO_ASKS);
   const [error, setError] = useState<string>();
   const [changed, setChanged] = useState<{ design: string; at: number }>();
 
@@ -45,13 +49,15 @@ export function App() {
     api.bed().then(setBed, () => {});
   }, []);
   const refreshQueue = useCallback(() => api.queue().then(setQueue, () => {}), []);
+  const refreshAsks = useCallback(() => api.asks().then(setAsks, () => {}), []);
   const refreshPrint = useCallback(() => api.printer().then(setPrint, () => setPrint(undefined)), []);
 
   useEffect(() => {
     refreshDesigns();
     refreshQueue();
+    refreshAsks();
     api.info().then(setInfo, () => {});
-  }, [refreshDesigns, refreshQueue]);
+  }, [refreshDesigns, refreshQueue, refreshAsks]);
 
   // The printer has no push channel to the viewer: poll, faster while something is happening.
   const busy = print?.status && ['printing', 'paused'].includes(print.status.job);
@@ -65,6 +71,7 @@ export function App() {
   useServerEvents((e) => {
     if (e.type === 'designs') refreshDesigns();
     else if (e.type === 'queue') refreshQueue();
+    else if (e.type === 'asks') refreshAsks();
     else {
       setChanged({ design: e.design, at: Date.now() });
       refreshDesigns();
@@ -78,9 +85,10 @@ export function App() {
 
   return (
     <div className="app">
-      <Sidebar route={route} designs={designs} print={print} queue={queue} info={info} error={error} />
+      <Sidebar route={route} designs={designs} print={print} queue={queue} asks={asks} info={info} error={error} />
       <main>
-        {route.page === 'home' && <HomePage designs={designs} queue={queue} print={print} />}
+        {route.page === 'home' && <HomePage designs={designs} queue={queue} print={print} asks={asks} />}
+        {route.page === 'asks' && <AsksPage asks={asks} onChange={refreshAsks} />}
         {route.page === 'print' && <PrintPage print={print} bed={bed} onChange={refreshAll} />}
         {route.page === 'queue' && <QueuePage queue={queue} print={print} onChange={refreshAll} />}
         {route.page === 'design' && (
@@ -89,6 +97,8 @@ export function App() {
             name={route.name}
             bed={bed}
             queue={queue}
+            asks={asks}
+            onAsksChange={refreshAsks}
             drafts={info?.backend !== 'manifold'}
             changedAt={changed?.design === route.name ? changed.at : 0}
           />
@@ -103,6 +113,7 @@ function Sidebar({
   designs,
   print,
   queue,
+  asks,
   info,
   error,
 }: {
@@ -110,10 +121,12 @@ function Sidebar({
   designs?: DesignSummary[];
   print?: ActivePrint;
   queue: Queue;
+  asks: AsksState;
   info?: ViewerInfo;
   error?: string;
 }) {
   const waiting = queue.requested.length;
+  const questions = asks.asks.filter((a) => a.status === 'open').length;
   return (
     <nav className="sidebar">
       <a href="#/" className="brand">
@@ -142,6 +155,18 @@ function Sidebar({
             {queue.queued.length > 0 && <small>{queue.queued.length} queued</small>}
           </a>
         </li>
+        {asks.configured && (
+          <li className={route.page === 'asks' ? 'active' : undefined}>
+            <a href="#/asks">
+              <span>
+                <ChatIcon />
+                Agent
+              </span>
+              {questions > 0 && <em className="count" title="questions and proposals waiting for you">{questions}</em>}
+              {asks.reachable === false && <em className="chip error">offline</em>}
+            </a>
+          </li>
+        )}
       </ul>
       <h2>Projects</h2>
       {error && <p className="error">{error}</p>}

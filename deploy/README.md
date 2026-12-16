@@ -5,6 +5,9 @@
   Moonraker. The agent can't reach it, so only you start prints.
 - **Printer bridge** — run by kennel as the agent's MCP server (`printer`), on the sandbox
   network, with egress only to Moonraker. The agent authenticates with a client certificate.
+- **App server** — the agent's questions and design proposals (MCP server `partsmith`, same
+  certificate scheme). You answer them in the viewer; only the viewer can reach the side that
+  takes answers, so the agent can't answer for you (`docs/decisions/0007`).
 
 > **Keys never go in this repo.** kennel mounts the repo into the agent's sandbox. Certificates
 > live in `%USERPROFILE%\.config\kennel\print-bridge` and reach the containers as kennel secrets.
@@ -42,6 +45,19 @@ mcp:
         - {name: bridge_ca, source_file: ~/.config/kennel/print-bridge/ca.crt}
         - {name: bridge_agent_cert, source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.crt}
         - {name: bridge_agent_key, source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.key}
+    - name: partsmith
+      remote: "https://<your-PC-LAN-IP>:8766/mcp"
+      tls:
+        ca: app_ca
+        client_cert: app_agent_cert
+        client_key: app_agent_key
+        server_name: partsmith
+      routes:   # make wait-user: long-polls for your answers
+        - {path: /agent/inbox, methods: [GET]}
+      secrets:
+        - {name: app_ca, source_file: ~/.config/kennel/partsmith-app/ca.crt}
+        - {name: app_agent_cert, source_file: ~/.config/kennel/partsmith-app/issued/kennel-agent.crt}
+        - {name: app_agent_key, source_file: ~/.config/kennel/partsmith-app/issued/kennel-agent.key}
 
 agent:
   env:
@@ -53,6 +69,17 @@ whatever address it connects to. Then on the host: `kennel init`, `kennel up`, `
 Later, with a published image (CI, pinned by digest), kennel runs the bridge itself as an image
 with `egress:` to Moonraker — then the printer needs no route from your PC at all.
 
+The app server creates its own certificates in `~/.config/kennel/partsmith-app` on its first start
+(`docker compose -f deploy/compose.yaml up -d --build` once before `kennel init`, so the files
+exist). Only port 8766 is published; never publish 8767.
+
 ## 3. Print requests
 The agent runs `make request-print NAME=<design>`: the G-code goes to the printer through the
 bridge, and a card appears in the viewer. Tick "The bed is clear", then **Start print**.
+
+## 4. Questions and design changes
+When a decision is easier with the model in front of you, the agent asks in the viewer instead of
+the terminal: **Agent** in the sidebar, and on the project page. Answer with a button or in your
+own words. A design change shows the proposed values next to the current ones; **Preview** renders
+them on the model, and you approve, reject with a note, or move the sliders and **Send my values**.
+From the parameter panel, **Send to agent** passes your slider values along at any time.

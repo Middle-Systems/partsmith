@@ -8,7 +8,7 @@ import Fastify from 'fastify';
 import type { TLSSocket } from 'node:tls';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { Bridge, BridgeError } from './bridge.ts';
-import type { Client, Clients } from './clients.ts';
+import type { Client, Clients } from '@partsmith/agent-auth/clients';
 import { buildMcpServer } from './mcp.ts';
 
 export interface ServerOptions {

@@ -1,0 +1,25 @@
+{
+  "name": "@partsmith/app-server",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Questions, design proposals and notes between the agent (MCP, mutual TLS) and the user (the viewer).",
+  "scripts": {
+    "start": "node src/main.ts",
+    "dev": "node src/dev.ts",
+    "typecheck": "tsc",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "agent": "node src/dev-agent.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@partsmith/agent-auth": "*",
+    "fastify": "^5.12.9",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2",
+    "undici": "^8.14.1"
+  }
+}

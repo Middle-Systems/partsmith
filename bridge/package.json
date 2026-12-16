@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@partsmith/agent-auth": "*",
     "@partsmith/printer": "*",
     "fastify": "^5.12.9",
     "node-forge": "^1.4.5",

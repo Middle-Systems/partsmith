@@ -114,7 +114,46 @@ export interface RenderResult {
   cancelled?: boolean;
 }
 
+/** The agent's questions and design proposals (from the app server), and the user's notes to it. */
+export interface Ask {
+  id: string;
+  kind: 'question' | 'proposal';
+  design?: string;
+  text: string; // the question, or the proposal's summary — plain text from the agent
+  options?: string[];
+  allowText: boolean;
+  params?: Record<string, ParamValue>; // proposal
+  askedAt: string;
+  status: 'open' | 'answered' | 'cancelled';
+  answer?: AskAnswer & { at: string };
+  cancelReason?: string;
+  closedAt?: string;
+}
+
+export interface AskAnswer {
+  choice?: string;
+  text?: string;
+  approved?: boolean; // proposal
+  params?: Record<string, ParamValue>; // proposal: the user's own values instead
+}
+
+export interface AgentNote {
+  id: string;
+  design?: string;
+  text?: string;
+  params?: Record<string, ParamValue>;
+  at: string;
+}
+
+export interface AsksState {
+  configured: boolean; // an app server is connected (APP_SERVER_URL)
+  reachable?: boolean;
+  asks: Ask[];
+  notes: AgentNote[];
+}
+
 export type ServerEvent =
+  | { type: 'asks' } // a question, proposal or answer changed (app server)
   | { type: 'queue' } // the queue changed (a decision, or a new request file)
   | { type: 'changed'; design: string }
   | { type: 'designs' }; // a design was added or removed

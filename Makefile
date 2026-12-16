@@ -11,7 +11,7 @@ OUT   = $(DIR)/out
 STL   = $(OUT)/$(NAME).stl
 GCODE = $(OUT)/$(NAME).gcode
 
-.PHONY: help new render check slice upload publish request-print print status list clean require-name
+.PHONY: help new render check slice upload publish request-print wait-user print status list clean require-name
 
 help:
 	@echo "make new    NAME=<name>              scaffold a design"
@@ -21,6 +21,7 @@ help:
 	@echo "make upload NAME=<name>              upload G-code to printer (no print)"
 	@echo "make publish [NAME=<name>]          upload all sliced G-code into printer folders"
 	@echo "make request-print NAME=<name> [REASON=...]  upload + ask the user to print (viewer card)"
+	@echo "make wait-user [AFTER=<cursor>]            wait for the user's answer or note (run in the background)"
 	@echo "make print  NAME=<name>              upload + start (confirms first)"
 	@echo "make status | list | clean NAME=<name>"
 
@@ -47,6 +48,9 @@ publish:
 	@scripts/moonraker.sh publish $(NAME)
 
 # REASON reaches the shell as an environment variable, so any text (quotes, parentheses) is safe.
+wait-user:
+	@scripts/wait-user.sh $(AFTER)
+
 request-print: export REASON := $(REASON)
 request-print: require-name
 	@scripts/moonraker.sh request $(GCODE) "$$REASON"

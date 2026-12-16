@@ -4,6 +4,8 @@
 # Viewer: http://localhost:8080 (the kennel sandbox's dev viewer keeps 5173).
 # Bridge: port 8765; kennel's proxy connects to it with the agent certificate (deploy/README.md).
 # Its certificates live in ~/.config/kennel/print-bridge — created on first start, then kept.
+# App server: port 8766 for the agent (same scheme, certificates in ~/.config/kennel/partsmith-app);
+# its user side (8767) is published nowhere — only the viewer reaches it, so only you answer.
 #
 # The viewer starts prints you approve, so it talks to Moonraker itself. kennel isolates the
 # agent from it — never give a viewer running inside the sandbox these printer settings. It only
@@ -28,6 +30,7 @@ services:
       MOONRAKER_API_KEY: ${MOONRAKER_API_KEY:-}
       MAX_NOZZLE_C: ${MAX_NOZZLE_C:?set MAX_NOZZLE_C in deploy/.env}
       MAX_BED_C: ${MAX_BED_C:?set MAX_BED_C in deploy/.env}
+      APP_SERVER_URL: http://app-server:8767 # the agent's questions and proposals; answers go back here
     read_only: true
     tmpfs: ["/tmp:size=64m"]
     cap_drop: [ALL]
@@ -55,6 +58,25 @@ services:
     security_opt: ["no-new-privileges:true"]
     pids_limit: 128
     mem_limit: 512m
+    restart: unless-stopped
+
+  app-server:
+    build: { context: .., dockerfile: app-server/Dockerfile }
+    image: partsmith-app-server
+    # Agent listener only: kennel's proxy reaches it by your PC's LAN IP, with the agent certificate.
+    # Never publish 8767 (the user side): whoever reaches it can answer in your name.
+    ports: ["8766:8766"]
+    volumes:
+      - ~/.config/kennel/partsmith-app:/data # certificates and state, outside the repo
+    environment:
+      APP_DIR: /data
+      APP_AUTO_INIT: "1" # create missing certificates; never replaces existing ones
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 256m
     restart: unless-stopped
 
 volumes:

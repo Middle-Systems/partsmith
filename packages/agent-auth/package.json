@@ -1,0 +1,25 @@
+{
+  "name": "@partsmith/agent-auth",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "How partsmith's agent-facing servers (printer bridge, app server) know the agent: a private CA, client certificates, the clients.json allowlist, first-start setup and the audit log.",
+  "exports": {
+    "./pki": "./src/pki.ts",
+    "./clients": "./src/clients.ts",
+    "./audit": "./src/audit.ts",
+    "./setup": "./src/setup.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "node-forge": "^1.4.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/node-forge": "^1.3.14",
+    "typescript": "^7.0.2"
+  }
+}

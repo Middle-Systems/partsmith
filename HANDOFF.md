@@ -47,6 +47,8 @@ and turns it into a product.
 | `lib/` | `common.scad` (tolerances, holes, keyholes, inserts), `slatwall.scad` (verified hook profile) |
 | `designs/` | the design template; users' own designs stay local (gitignored) |
 | `calibration/` | calibration prints (first-layer, tolerance) |
+| `app-server/` | the agent's questions and design proposals; the user answers in the viewer (decision 0007) |
+| `packages/agent-auth/` | CA, client certificates, `clients.json` allowlist, audit log — shared by the bridge and the app server |
 | `config/` | example slicer profile (Ender 3 Pro), PETG overlay, print-folder map, printer.env example |
 | `examples/printers/ender3pro.md` | the reference printer's facts, limits and calibration results |
 | `docs/` | architecture, decisions, lessons learned |

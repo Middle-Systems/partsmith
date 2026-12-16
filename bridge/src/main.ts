@@ -16,11 +16,11 @@
 //   PORT (8765), HOST (0.0.0.0)
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { Audit } from './audit.ts';
+import { Audit } from '@partsmith/agent-auth/audit';
 import { Bridge } from './bridge.ts';
-import { Clients } from './clients.ts';
+import { Clients } from '@partsmith/agent-auth/clients';
 import { Moonraker } from '@partsmith/printer/moonraker';
-import { ensureCertificates } from './setup.ts';
+import { ensureCertificates } from '@partsmith/agent-auth/setup';
 import { createServer } from './server.ts';
 
 function fail(msg: string): never {

@@ -1,6 +1,10 @@
 import { useEffect, useRef } from 'react';
 import type {
   ActivePrint,
+  AgentNote,
+  Ask,
+  AskAnswer,
+  AsksState,
   Bed,
   Design,
   DesignSummary,
@@ -37,6 +41,9 @@ export const api = {
     post<{ done: boolean; message: string }>(`/api/printer/${action}`, {}),
   render: (name: string, params: Record<string, ParamValue>, quality: RenderQuality) =>
     post<RenderResult>(`/api/designs/${name}/render`, { params, quality }),
+  asks: () => fetch('/api/asks').then(json<AsksState>),
+  answer: (id: string, answer: AskAnswer) => post<Ask>(`/api/asks/${id}/answer`, answer),
+  note: (note: Omit<AgentNote, 'id' | 'at'>) => post<AgentNote>('/api/notes', note),
   outUrl: (name: string, file: string, mtime: number) => `/api/designs/${name}/out/${file}?v=${Math.round(mtime)}`,
 };
 

@@ -10,6 +10,7 @@ COPY package.json package-lock.json ./
 COPY bridge/package.json bridge/
 COPY viewer/package.json viewer/
 COPY packages/printer/package.json packages/printer/
+COPY packages/agent-auth/package.json packages/agent-auth/
 RUN npm ci -w bridge --omit=dev --no-audit --no-fund
 
 FROM ${NODE_IMAGE}
@@ -19,6 +20,8 @@ COPY bridge/package.json bridge/
 COPY bridge/src bridge/src
 COPY packages/printer/package.json packages/printer/
 COPY packages/printer/src packages/printer/src
+COPY packages/agent-auth/package.json packages/agent-auth/
+COPY packages/agent-auth/src packages/agent-auth/src
 RUN install -d -o node -g node /data
 ENV NODE_ENV=production \
     BRIDGE_DIR=/data \

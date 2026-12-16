@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Bridge } from './bridge.ts';
-import type { Client } from './clients.ts';
+import type { Client } from '@partsmith/agent-auth/clients';
 
 const INSTRUCTIONS = `Printer bridge for a Klipper/Moonraker 3D printer.
 - Look (status, files, history, camera) is always allowed.

@@ -1,11 +1,22 @@
-import type { ActivePrint, DesignSummary, Queue } from '../shared/api.ts';
+import type { ActivePrint, AsksState, DesignSummary, Queue } from '../shared/api.ts';
 import { ago, printerState } from './App.tsx';
 import { api } from './api.ts';
 import { Plate, Spool } from './art.tsx';
 import { filamentStyle } from './filament.ts';
 
-export function HomePage({ designs, queue, print }: { designs?: DesignSummary[]; queue: Queue; print?: ActivePrint }) {
+export function HomePage({
+  designs,
+  queue,
+  print,
+  asks,
+}: {
+  designs?: DesignSummary[];
+  queue: Queue;
+  print?: ActivePrint;
+  asks: AsksState;
+}) {
   const waiting = queue.requested.length;
+  const questions = asks.asks.filter((a) => a.status === 'open').length;
   const state = printerState(print);
   // Calibration prints are in the sidebar; the home page is the user's own projects.
   const sorted = (designs ?? []).filter((d) => !d.calibration).sort((a, b) => b.updated - a.updated);
@@ -16,8 +27,14 @@ export function HomePage({ designs, queue, print }: { designs?: DesignSummary[];
         <h1>Your workbench</h1>
       </header>
 
-      {(waiting > 0 || (print?.configured && state.tone !== 'idle')) && (
+      {(questions > 0 || waiting > 0 || (print?.configured && state.tone !== 'idle')) && (
         <div className="banners">
+          {questions > 0 && (
+            <a className="banner action" href="#/asks">
+              <em className="count">{questions}</em>
+              {questions === 1 ? 'question from the agent' : 'questions from the agent'} →
+            </a>
+          )}
           {waiting > 0 && (
             <a className="banner action" href="#/queue">
               <em className="count">{waiting}</em>

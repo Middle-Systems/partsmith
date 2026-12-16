@@ -19,4 +19,5 @@ dist/
 # Printer bridge state, certificates and keys
 bridge-data/
 bridge/dev-data/
+app-server/dev-data/
 deploy/.env

@@ -5,7 +5,7 @@
 // Starting, heating and resuming are not here: the user does those from the viewer. Raw G-code,
 // printer.cfg, firmware and deletes are not implemented at all. Every rule lives in code, not in
 // prompts; callers pass the verified client name for the audit log.
-import type { Audit } from './audit.ts';
+import type { Audit } from '@partsmith/agent-auth/audit';
 import { checkGcode, type GuardResult, type Limits } from '@partsmith/printer/guard';
 import type { Moonraker, StopResult } from '@partsmith/printer/moonraker';
 

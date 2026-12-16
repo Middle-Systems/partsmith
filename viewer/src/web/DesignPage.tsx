@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import type { Bed, Design, GcodeInfo, ParamValue, PrintRequest, Queue, RenderResult } from '../shared/api.ts';
+import type { AsksState, Bed, Design, GcodeInfo, ParamValue, PrintRequest, Queue, RenderResult } from '../shared/api.ts';
 import { ago } from './App.tsx';
 import { api } from './api.ts';
 import { Plate } from './art.tsx';
+import { AskCard, answerText } from './AsksPage.tsx';
 import { filamentOf, filamentStyle } from './filament.ts';
 import { GcodeView } from './GcodeView.tsx';
 import { ModelView } from './ModelView.tsx';
@@ -19,18 +20,22 @@ type RenderState =
 const DEBOUNCE_MS = 500;
 
 // drafts: render a coarse draft alongside each full render (pointless when Manifold is fast anyway)
-type SideTab = 'activity' | 'params' | 'project' | 'slicing';
+type SideTab = 'agent' | 'activity' | 'params' | 'project' | 'slicing';
 
 export function DesignPage({
   name,
   bed,
   queue,
+  asks,
+  onAsksChange,
   drafts,
   changedAt,
 }: {
   name: string;
   bed: Bed;
   queue: Queue;
+  asks: AsksState;
+  onAsksChange: () => void;
   drafts: boolean;
   changedAt: number;
 }) {
@@ -43,6 +48,9 @@ export function DesignPage({
   const [render, setRender] = useState<RenderState>({ status: 'idle' });
   const [stlUrl, setStlUrl] = useState<string>();
   const request = useRef(0);
+  const [previewing, setPreviewing] = useState<string>(); // id of the proposal shown on the model
+  const [noteText, setNoteText] = useState('');
+  const [noteState, setNoteState] = useState<string>();
 
   useEffect(() => {
     api.design(name).then(setDesign, (e: Error) => setError(e.message));
@@ -94,10 +102,43 @@ export function DesignPage({
     // Re-run when the model, the pipeline STL or the overrides change.
   }, [name, design?.modelMtime, mainStl?.mtime, overridesKey, useRenderer, drafts]);
 
+  const waitingKey = asks.asks
+    .filter((a) => a.status === 'open' && a.design === name)
+    .map((a) => a.id)
+    .join();
+  useEffect(() => {
+    if (waitingKey) setSide('agent');
+  }, [waitingKey]);
+
   if (error) return <p className="error">{error}</p>;
   if (!design) return <p className="empty">Loading…</p>;
 
   const changes = Object.entries(overrides);
+  const openAsks = asks.asks.filter((a) => a.status === 'open' && a.design === name);
+  const known = new Set(design.params.map((p) => p.name));
+  /** A proposal's values that this design actually has (the agent can't set anything else). */
+  const applicable = (params: Record<string, ParamValue> = {}) =>
+    Object.fromEntries(Object.entries(params).filter(([k]) => known.has(k)));
+  const togglePreview = (id: string, params?: Record<string, ParamValue>) => {
+    if (previewing === id) {
+      setPreviewing(undefined);
+      setValues({});
+    } else {
+      setPreviewing(id);
+      setValues(applicable(params));
+      setView('model');
+    }
+  };
+  const sendNote = () => {
+    setNoteState('sending');
+    api.note({ design: name, params: overrides, ...(noteText.trim() && { text: noteText.trim() }) }).then(
+      () => {
+        setNoteState('sent');
+        setNoteText('');
+      },
+      (e: Error) => setNoteState(e.message),
+    );
+  };
   const gcodeTab = design.gcodes.find((g) => g.name === view); // undefined → model (also if the file went away)
   return (
     <div className="design" style={filamentStyle(name)}>
@@ -150,6 +191,7 @@ export function DesignPage({
           <div className="side-tabs" role="tablist">
             {(
               [
+                ...(asks.configured ? [['agent', `Agent${openAsks.length ? ` (${openAsks.length})` : ''}`]] : []),
                 ['activity', 'Activity'],
                 ['params', `Parameters${changes.length ? ` (${changes.length})` : ''}`],
                 ['project', 'Project'],
@@ -162,7 +204,32 @@ export function DesignPage({
             ))}
           </div>
           <div className="side-body">
-            {side === 'activity' && <Activity design={design} queue={queue} />}
+            {side === 'agent' && (
+              <div className="ask-strip">
+                {openAsks.length === 0 && (
+                  <p className="empty">Nothing waiting. The agent's questions about this project show up here.</p>
+                )}
+                {openAsks.map((a) => {
+                  const proposed = applicable(a.params);
+                  // Previewing, and the sliders no longer match the proposal: offer to send them instead.
+                  const mine = previewing === a.id && changes.length > 0 && !sameValues(overrides, proposed) ? overrides : undefined;
+                  return (
+                    <AskCard
+                      key={a.id}
+                      ask={a}
+                      params={design.params}
+                      onDone={() => {
+                        if (previewing === a.id) setPreviewing(undefined);
+                        onAsksChange();
+                      }}
+                      preview={a.kind === 'proposal' ? { active: previewing === a.id, toggle: () => togglePreview(a.id, a.params) } : undefined}
+                      userValues={mine}
+                    />
+                  );
+                })}
+              </div>
+            )}
+            {side === 'activity' && <Activity design={design} queue={queue} asks={asks} />}
             {side === 'params' && (
               <>
                 <ParamPanel
@@ -177,7 +244,30 @@ export function DesignPage({
                       Preview only — <code>model.scad</code> is unchanged. To keep these values, give them to the agent:
                     </p>
                     <pre>{changes.map(([k, v]) => `${k} = ${JSON.stringify(v)};`).join('\n')}</pre>
+                    {asks.configured && (
+                      <div className="send-row">
+                        <input
+                          type="text"
+                          maxLength={4000}
+                          placeholder="Note (optional)"
+                          value={noteText}
+                          onChange={(e) => {
+                            setNoteText(e.target.value);
+                            setNoteState(undefined);
+                          }}
+                        />
+                        <button className="primary" disabled={noteState === 'sending'} onClick={sendNote}>
+                          Send to agent
+                        </button>
+                      </div>
+                    )}
+                    {noteState && noteState !== 'sending' && (
+                      <p className={noteState === 'sent' ? 'muted' : 'error'}>
+                        {noteState === 'sent' ? 'Sent. The agent sees it at its next check.' : noteState}
+                      </p>
+                    )}
                     <button
+                      className="link"
                       onClick={() =>
                         navigator.clipboard?.writeText(changes.map(([k, v]) => `${k} = ${JSON.stringify(v)};`).join('\n'))
                       }
@@ -215,7 +305,7 @@ export function DesignPage({
  * Where we left off: what the agent produced and when (from the design's files), and its print
  * requests and what happened to them (from the queue).
  */
-function Activity({ design, queue }: { design: Design; queue: Queue }) {
+function Activity({ design, queue, asks }: { design: Design; queue: Queue; asks: AsksState }) {
   type Event = { at: number; text: string; detail?: string; tone?: string; link?: string };
   const events: Event[] = [];
   if (design.modelMtime) events.push({ at: design.modelMtime, text: 'Model edited', detail: 'model.scad' });
@@ -240,6 +330,12 @@ function Activity({ design, queue }: { design: Design; queue: Queue }) {
       link: r.status === 'started' ? '#/print' : '#/queue',
     });
   }
+  for (const a of asks.asks.filter((x) => x.design === design.name)) {
+    const label = a.kind === 'proposal' ? 'Agent proposed a change' : 'Agent asked';
+    events.push({ at: Date.parse(a.askedAt), text: label, detail: a.text, link: '#/asks' });
+    if (a.status === 'open') events.push({ at: Date.parse(a.askedAt) + 1, text: 'Waiting for your answer', tone: 'action', link: '#/asks' });
+    else events.push({ at: Date.parse(a.closedAt ?? a.askedAt), text: a.status === 'cancelled' ? 'Withdrawn' : 'You answered', detail: answerText(a) });
+  }
   events.sort((a, b) => b.at - a.at);
   return (
     <ol className="activity">
@@ -253,6 +349,11 @@ function Activity({ design, queue }: { design: Design; queue: Queue }) {
       ))}
     </ol>
   );
+}
+
+function sameValues(a: Record<string, ParamValue>, b: Record<string, ParamValue>): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 }
 
 function RenderStatus({ render, usingPipelineStl }: { render: RenderState; usingPipelineStl: boolean }) {

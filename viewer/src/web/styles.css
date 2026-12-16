@@ -363,3 +363,47 @@ main { min-width: 0; height: 100%; overflow-y: auto; }
   .viewport .model-view { height: 60vh; flex: none; }
   .print-view { min-height: 60vh; }
 }
+
+/* --- agent: questions and proposals ------------------------------------------------------------ */
+.ask-card {
+  background: var(--panel); border: 1px solid color-mix(in oklab, var(--fil) 40%, var(--line)); border-radius: var(--radius);
+  padding: 14px 16px; margin-bottom: 12px; position: relative; overflow: hidden; max-width: 860px;
+  box-shadow: 0 10px 26px -18px color-mix(in oklab, var(--fil) 60%, transparent);
+  animation: rise 0.35s ease both;
+}
+.ask-card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: repeating-linear-gradient(to bottom, var(--fil) 0 2px, color-mix(in oklab, var(--fil) 45%, #000) 2px 3px); }
+.ask-card header { display: flex; gap: 8px; align-items: center; }
+.ask-card header small { margin-left: auto; }
+.ask-card .who { font: 700 11px/1 var(--display); text-transform: uppercase; letter-spacing: 0.12em; color: var(--fil); }
+.ask-card .ask-text { white-space: pre-wrap; margin: 10px 0; font-size: 15.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.ask-card .choices { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.ask-card .choices button { border-color: color-mix(in oklab, var(--fil) 50%, var(--line-2)); }
+.ask-card .choices button:hover:not(:disabled) { background: color-mix(in oklab, var(--fil) 18%, var(--panel-2)); }
+.ask-card textarea {
+  width: 100%; resize: vertical; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px 10px; font: inherit; margin-bottom: 10px;
+}
+.ask-card textarea:focus { outline: none; border-color: var(--fil); }
+.ask-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ask-actions .spacer { flex: 1; }
+.ask-actions button[aria-pressed='true'] { background: color-mix(in oklab, var(--fil) 22%, var(--panel-2)); border-color: var(--fil); }
+.param-diff { border-collapse: collapse; margin: 0 0 12px; font-size: 13px; }
+.param-diff th { font: 600 12.5px var(--mono); text-align: left; padding: 3px 14px 3px 0; }
+.param-diff td { padding: 3px 6px; }
+.param-diff .from { font-family: var(--mono); color: var(--muted); text-decoration: line-through; }
+.param-diff .arrow { color: var(--muted); }
+.param-diff .to { font: 700 13px var(--mono); color: color-mix(in oklab, var(--fil) 75%, #fff); }
+.param-diff tr.unknown th, .param-diff tr.unknown .to { color: var(--muted); text-decoration: line-through; }
+.param-diff tr.unknown .from { text-decoration: none; color: var(--warn); }
+.ask-history { list-style: none; padding: 0; margin: 0; max-width: 860px; }
+.ask-history li { display: grid; grid-template-columns: 1fr auto; gap: 2px 14px; padding: 10px 0 10px 14px; border-bottom: 1px solid var(--line); position: relative; }
+.ask-history li::before { content: ''; position: absolute; left: 0; top: 14px; width: 6px; height: 6px; border-radius: 50%; background: var(--fil); }
+.ask-history .what { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ask-history .said { grid-column: 1; color: color-mix(in oklab, var(--fil) 70%, #fff); font-weight: 600; font-size: 13.5px; }
+.ask-history small { grid-column: 2; grid-row: 1; white-space: nowrap; }
+.side .ask-card { max-width: none; padding: 12px 12px 12px 16px; box-shadow: none; }
+.side .ask-card .ask-text { font-size: 14px; }
+.side .ask-card header .badge { display: none; } /* it's this project */
+.side .param-diff td.muted { display: none; }
+.changes .send-row { display: flex; gap: 8px; margin-top: 8px; }
+.changes input[type='text'] { flex: 1; min-width: 0; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font: inherit; }

@@ -12,8 +12,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { Clients } from './clients.ts';
-import { createCA, issueClient, issueServer } from './pki.ts';
+import { Clients } from '@partsmith/agent-auth/clients';
+import { createCA, issueClient, issueServer } from '@partsmith/agent-auth/pki';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,

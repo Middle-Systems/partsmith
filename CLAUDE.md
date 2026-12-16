@@ -17,7 +17,8 @@ idea ──► designs/<name>/design.md ──► model.scad ──► out/*.stl
    what changed and what you checked.
 1. **Spec first.** `make new NAME=<kebab-name>` copies `designs/_template`. Fill in `design.md`:
    purpose, critical dimensions, mating parts, material, print orientation. Ask the user about
-   anything that changes the geometry (dimensions, fit, load direction) instead of guessing.
+   anything that changes the geometry (dimensions, fit, load direction) instead of guessing —
+   in the viewer when the `partsmith` MCP server is there (see Rules), else in the terminal.
 2. **Model.** All dimensions are named customizer parameters at the top, in mm (`/* [Section] */`
    groups). Use `lib/common.scad` for tolerances, holes, inserts, keyholes; `lib/slatwall.scad`
    for slatwall hooks. Put geometric requirements in `assert()`s.
@@ -38,6 +39,13 @@ idea ──► designs/<name>/design.md ──► model.scad ──► out/*.stl
   start, heat or reach the printer another way. `pause_print` / `cancel_print` are always
   available — use them the moment something looks wrong (during heat-up they queue until the
   wait ends). `emergency_stop` only when it can't wait; the user then restarts Klipper.
+- **Asking in the viewer** (`partsmith` MCP server, decision 0007): `ask_user` for decisions that
+  are easier with the model in view, `propose_change` for parameter changes the user should see
+  before you edit `model.scad` — render the proposed values yourself first (`assert()`s fail in the
+  user's preview otherwise). Then run `make wait-user AFTER=<cursor>` in the background and carry
+  on; it exits with the answer. Act on the answer as the user's decision, cancel asks that no
+  longer apply, and pick up notes the user sends (`check_inbox`). Quick back-and-forth stays in the
+  terminal.
 - Ask which filament is loaded before slicing for a print.
 - Respect the printer's hard limits (nozzle/bed max) — `slice.sh` rejects G-code above
   `MAX_NOZZLE_C` / `MAX_BED_C`; set them for the printer in use.

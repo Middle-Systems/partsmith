@@ -7,7 +7,9 @@
 //      MOONRAKER_URL, MOONRAKER_API_KEY, MAX_NOZZLE_C, MAX_BED_C: the printer, for print requests
 //        (never set these for a viewer running inside the agent's sandbox: the agent could click),
 //      VIEWER_STATE (runtime state, outside the repo; default: VIEWER_CACHE or the temp dir),
-//      VIEWER_HOSTS (host names the viewer answers to; default localhost,127.0.0.1,[::1])
+//      VIEWER_HOSTS (host names the viewer answers to; default localhost,127.0.0.1,[::1]),
+//      APP_SERVER_URL (the app server's user listener, for the agent's questions and proposals;
+//        never one the agent can reach — the deployment keeps it on an internal network)
 import Fastify, { type FastifyReply } from 'fastify';
 import { createReadStream } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
@@ -16,10 +18,11 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { watch } from 'chokidar';
 import { Moonraker, waitingFor } from '@partsmith/printer/moonraker';
+import { AppServer } from './app-server.ts';
 import { Printer } from './printer.ts';
 import { BadRequest, DESIGN_ROOTS, NotFound, Workshop } from './workshop.ts';
 import { CACHE_DIR, Renderer } from './render.ts';
-import type { ActivePrint, RenderRequest, ServerEvent } from '../shared/api.ts';
+import type { ActivePrint, AgentNote, AskAnswer, RenderRequest, ServerEvent } from '../shared/api.ts';
 
 const viewerDir = fileURLToPath(new URL('../..', import.meta.url));
 const root = resolve(process.env.WORKSHOP ?? join(viewerDir, '..'));
@@ -104,6 +107,15 @@ app.get('/api/printer', async (): Promise<ActivePrint> => {
   return { configured: printer.configured, ...(status ? { status } : {}), ...(waiting ? { waiting } : {}), ...(request ? { request } : {}) };
 });
 app.get('/api/queue', () => printer.queue());
+
+// The agent's questions and design proposals: answered here, relayed to the app server.
+const appServer = new AppServer(process.env.APP_SERVER_URL, () => emit({ type: 'asks' }), (msg) => app.log.warn(msg));
+app.get('/api/asks', () => appServer.view());
+app.post<{ Params: { id: string }; Body: AskAnswer }>('/api/asks/:id/answer', { schema: { body: { type: 'object' } } }, async (req) => {
+  req.log.info({ id: req.params.id }, 'answer');
+  return appServer.answer(req.params.id, req.body);
+});
+app.post<{ Body: Omit<AgentNote, 'id' | 'at'> }>('/api/notes', { schema: { body: { type: 'object' } } }, (req) => appServer.note(req.body));
 app.post<{ Body: { key: string; action: 'accept' | 'dismiss' | 'start' | 'up' | 'down'; bedClear?: boolean } }>(
   '/api/queue',
   {

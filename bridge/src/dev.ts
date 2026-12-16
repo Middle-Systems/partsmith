@@ -5,12 +5,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Audit } from './audit.ts';
+import { Audit } from '@partsmith/agent-auth/audit';
 import { Bridge } from './bridge.ts';
-import { Clients } from './clients.ts';
+import { Clients } from '@partsmith/agent-auth/clients';
 import { startFakeMoonraker } from '@partsmith/printer/fake-moonraker';
 import { Moonraker } from '@partsmith/printer/moonraker';
-import { createCA, issueClient, issueServer } from './pki.ts';
+import { createCA, issueClient, issueServer } from '@partsmith/agent-auth/pki';
 import { createServer } from './server.ts';
 
 const dir = fileURLToPath(new URL('../dev-data/', import.meta.url));
