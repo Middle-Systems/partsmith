@@ -2,7 +2,7 @@
 // All units in mm.
 
 // ---- Printer / process constants -------------------------------------------
-// Calibrate CLEARANCE_* with designs/tolerance-test on the actual printer.
+// Calibrate CLEARANCE_* with calibration/tolerance-test on the actual printer.
 NOZZLE          = 0.4;
 LAYER           = 0.2;
 MIN_WALL        = 2 * NOZZLE;

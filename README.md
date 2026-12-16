@@ -1,60 +1,187 @@
+<div align="center">
+
 # partsmith
 
-*Working name.* An autonomous fabrication agent for your home 3D printer, by MiddleSystems:
-ask for a part, and it designs it (parametric OpenSCAD), checks it, slices it and — with your
-approval — prints and monitors it, showing you what it's doing and why.
+**Describe a part. Get it printed.**
 
-**Status:** early. Today this is a Claude Code workshop setup with a script pipeline
-(OpenSCAD → STL → PrusaSlicer → Moonraker). Next: a web viewer, then kennel MCP servers for
-CAD, slicing and the printer. See `HANDOFF.md`, `docs/architecture.md` and `docs/decisions/`.
+An AI fabrication agent for your home 3D printer: it designs the part, checks it, slices it and
+queues it for you to print, while you watch every step.
 
-## Quick start (current pipeline)
-```sh
-make new NAME=phone-stand            # scaffold designs/phone-stand/
-make render NAME=phone-stand         # STL + preview.png
-make slice NAME=phone-stand FILAMENT=petg
-make publish                         # upload to the printer, into folders
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+![Status: early](https://img.shields.io/badge/status-early-orange.svg)
+![Klipper + Moonraker](https://img.shields.io/badge/printer-Klipper%20%2B%20Moonraker-informational.svg)
+
+[Why](#why-partsmith) · [Quick start](#quick-start) · [How it works](#how-it-works) ·
+[Safety](#safety) · [Roadmap](#roadmap) · [Development](#development) · [Docs](docs/)
+
+</div>
+
+---
+
+> "I need a wall hook for my headphones that fits a 19 mm slatwall slot."
+
+partsmith turns a request like that into a parametric OpenSCAD model, renders and checks it,
+slices it for your printer and material, and sends you a print request. You review the model in
+the app, check that the bed is clear and press **Start print**.
+
+## Features
+
+- **Designs from a description.** The agent writes a spec first, asks about anything that
+  changes the geometry, then builds a parametric model with named dimensions and built-in checks.
+- **Watch it work, live.** The app shows each project's 3D model, its spec and a layer-by-layer
+  G-code preview as the agent produces them.
+- **Tweak with sliders.** Every model parameter becomes a slider; changes re-render in seconds
+  without touching the agent's files.
+- **Prints for FDM.** Orientation, supports kept off functional surfaces, and fits calibrated for
+  your printer and filament with built-in test prints.
+- **You stay in control.** The agent can upload and request a print; only you can start one. A
+  print queue and an active-print page with pause, cancel and emergency stop.
+- **Runs at home.** Everything runs on your machine next to your printer. Nothing is hosted.
+
+## Why partsmith
+
+A 3D printer can make almost anything, but most useful parts (a bracket, an adapter, a
+replacement clip) need CAD first, and that's where most ideas stop. AI agents can now write
+parametric CAD, but an agent alone is a black box, and an agent that can heat a printer needs
+limits it can't talk its way around.
+
+partsmith keeps the agent's work visible and puts the printer behind rules enforced in code:
+- **See everything.** Every spec, model, render and slice shows up in the app as it happens.
+- **Measure, don't guess.** The agent asks for caliper measurements and prints cheap test coupons
+  before a full part.
+- **You press start.** The agent prepares and requests; a person decides.
+
+## Quick start
+
+**You need:** Docker, a Klipper printer with Moonraker, and
+[Claude Code](https://claude.com/claude-code) running in a kennel sandbox.
+
+**1. Start partsmith.** In PowerShell, from the repo root:
+
+```powershell
+Copy-Item deploy\.env.example deploy\.env; notepad deploy\.env   # once: Moonraker address + printer limits
+docker compose -f deploy/compose.yaml up -d --build
 ```
-Requires openscad, prusa-slicer, xvfb, admesh (Linux; in kennel via `apt_packages`).
-Configure `config/printer.env` (from the example) and your printer's slicer profile.
 
-## Viewer
-A web app that watches `designs/`: 3D view of each design, sliders generated from the model's
-customizer parameters (re-rendered with OpenSCAD on change), `design.md`, slicer stats,
-thumbnails, and a G-code layer preview (feature colours, supports highlighted). Slider previews
-render to `designs/<name>/out/.viewer/` and never touch `model.scad` or the pipeline's
-`out/<name>.stl`.
+**2. Open <http://localhost:8080>.**
+
+That one command starts the app and the printer bridge. Run it again after every update.
+
+**3. Connect the agent (once).** Add the `printer` MCP server to `.kennel/config.yaml` and start
+kennel. The snippet is in [`deploy/README.md`](deploy/README.md#2-kennel-once).
+
+**4. Calibrate (once).** Print `calibration/first-layer-test` and `calibration/tolerance-test`, then put
+your results in `config/slicer/default.ini` and `lib/common.scad`. The defaults are for the
+reference Ender 3 Pro ([`examples/printers/ender3pro.md`](examples/printers/ender3pro.md)).
+
+**5. Ask Claude Code for a part.**
+
+## How it works
+
+```
+you ──► Claude Code (in kennel) ──► designs/<name>/  ──► app (your machine) ──► you click "Start print"
+             │                       spec, model,          projects, queue,              │
+             │                       STL, G-code           active print                  ▼
+             └──── printer MCP ────► printer bridge ─────────────────────────────────► Moonraker
+                   (look, upload, pause/cancel — never start or heat)
+```
+
+| Component | What it does |
+|-----------|--------------|
+| **Agent** | Your own Claude Code, sandboxed by kennel. Follows [`CLAUDE.md`](CLAUDE.md): spec → model → render → slice → print request. |
+| **App** | Projects (3D view, sliders, spec, layer preview), the print queue, and the active print. |
+| **Printer bridge** | The agent's only way to the printer: status, files, camera, guarded uploads, pause and cancel. |
+
+The pipeline the agent runs (you can run it too):
+
+```sh
+make new NAME=phone-stand                    # scaffold designs/phone-stand/
+make render NAME=phone-stand                 # STL + preview image
+make slice NAME=phone-stand FILAMENT=petg    # G-code, time and filament
+make request-print NAME=phone-stand REASON="first test"   # card in the app's queue
+```
+
+`make help` lists the rest.
+
+## Safety
+
+An agent with access to a heater needs hard limits. In partsmith, they're enforced in code, not
+in prompts:
+
+- **Only you start prints.** The agent can't start, heat or resume. It can't reach the app either.
+- **Every upload is checked.** The bridge rejects G-code that isn't sliced, exceeds your
+  printer's temperature limits, or contains configuration or firmware commands.
+- **Stops always work.** Pause and cancel answer within seconds. Emergency stop is always there.
+- **Keys stay out of reach.** The bridge uses mutual TLS. kennel presents the agent's
+  certificate, so the key never reaches the model, and certificates never live in the repo.
+
+Details: [`bridge/README.md`](bridge/README.md) and
+[decision 0005](docs/decisions/0005-printer-bridge-and-print-requests.md).
+
+## About Claude
+
+partsmith uses your own Claude Code (terminal, desktop app or claude.ai/code) on your own Claude
+account. It ships tools, instructions and the app, not Claude access. See decisions
+[0001](docs/decisions/0001-agent-auth.md) and [0006](docs/decisions/0006-app-shape.md).
+
+## Roadmap
+
+- [x] Script pipeline: OpenSCAD → STL → PrusaSlicer, with a temperature guard
+- [x] The app: projects, parameter sliders, layer preview, print queue, active print
+- [x] Printer bridge as a kennel MCP server, with mutual TLS and guarded uploads
+- [ ] CAD and slicer as MCP servers
+- [ ] A chat panel in the app
+- [ ] Print monitoring with auto-pause, and guided tuning
+
+## Development
+
 ```sh
 npm install
-npm run dev -w viewer       # http://127.0.0.1:5173 (in kennel: `kennel ports add 5173`)
-npm test -w viewer
+npm run dev -w viewer       # the app on http://127.0.0.1:5173 (in kennel: `kennel ports add 5173`)
+npm run dev -w bridge       # the bridge against a fake printer
+npm test --workspaces
 ```
-Env: `WORKSHOP` (repo to watch; default this one), `PORT`, `VIEWER_WATCH=native` to use native
-file events instead of polling (polling is the default because bind mounts from Windows/macOS
-hosts miss them), `VIEWER_CACHE` (where slider renders go), `OPENSCAD_BACKEND`.
 
-**As a container** (e.g. on a home server), with a current OpenSCAD whose Manifold backend
-renders far faster than 2021.01's CGAL:
-```sh
-WORKSHOP_DIR=/path/to/workshop docker compose -f viewer/compose.yaml up -d --build
-```
-The repo is mounted read-only; renders live in a volume. The port is bound to 127.0.0.1 — the
-viewer has no login, so only publish it on a network you trust. Pin the base images by digest
-(see the top of `viewer/Dockerfile`).
+The pipeline needs openscad, prusa-slicer, xvfb and admesh (in kennel via `apt_packages`).
+Uploads go through the bridge when `BRIDGE_URL` is set (the kennel setup does that); otherwise
+`config/printer.env` (from the example) points them straight at Moonraker.
 
-## Printer bridge
-The agent's only way to the printer (look, guarded upload, pause/cancel), authenticated with a
-client certificate. Prints start from the viewer: the agent requests, you click "Start print".
-Run both on your machine: [`deploy/README.md`](deploy/README.md); details: [`bridge/README.md`](bridge/README.md).
+<details>
+<summary>App configuration</summary>
 
-## Your printer
-`config/slicer/default.ini` and the fit values in `lib/common.scad` are **examples** from the
-reference Ender 3 Pro (`examples/printers/ender3pro.md`). Run `designs/first-layer-test` and
-`designs/tolerance-test`, then update both for your printer.
+| Variable | Purpose |
+|----------|---------|
+| `WORKSHOP` | repo to watch (default: this one) |
+| `PORT`, `VIEWER_HOSTS` | port, and the host names it answers to (default: localhost) |
+| `VIEWER_WATCH` | `native` for native file events instead of polling (Windows/macOS bind mounts miss them) |
+| `VIEWER_CACHE`, `VIEWER_STATE` | where slider renders and queue state are stored |
+| `OPENSCAD_BACKEND` | OpenSCAD render backend |
+| `MOONRAKER_URL`, `MOONRAKER_API_KEY` | the printer; with these set, `MAX_NOZZLE_C` and `MAX_BED_C` are required |
 
-## Claude
-The agent is the user's own Claude Code (their own Claude account), or optionally the Claude
-Agent SDK with their own API key. This project ships tools, instructions and UI — not Claude
-access. See `docs/decisions/0001-agent-auth.md`.
+`viewer/compose.yaml` runs the app alone (no printer) over any workshop repo:
+`WORKSHOP_DIR=/path/to/workshop docker compose -f viewer/compose.yaml up -d --build`. The app has
+no login: keep its port on 127.0.0.1, or publish it only on a network you trust.
 
-License: AGPL-3.0 (`LICENSE`).
+</details>
+
+<details>
+<summary>Repository layout</summary>
+
+| Path | What |
+|------|------|
+| `designs/` | your designs, one folder each (spec, model, outputs); kept out of git except `_template` |
+| `calibration/` | first-layer and tolerance test prints for tuning your printer |
+| `lib/` | shared OpenSCAD: tolerances, holes, inserts, keyholes, slatwall hooks |
+| `scripts/`, `Makefile` | the pipeline: render, slice, upload, print requests |
+| `config/` | slicer profiles, filament overlays, print-folder map, printer.env example |
+| `viewer/` | the app (web UI + server) |
+| `bridge/` | the printer bridge (MCP server) |
+| `packages/printer/` | Moonraker client and G-code guard shared by the app and the bridge |
+| `deploy/` | run the app and the bridge on your machine |
+| `docs/` | architecture, decisions, lessons learned |
+
+</details>
+
+## License
+
+[AGPL-3.0](LICENSE) © MiddleSystems

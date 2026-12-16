@@ -45,7 +45,8 @@ and turns it into a product.
 | `CLAUDE.md` | Agent working rules (generic; printer specifics live in a printer profile) |
 | `scripts/` | render (OpenSCAD → STL + PNG), slice (PrusaSlicer CLI + temperature guard + per-design `slice.ini` + thumbnails), thumbnails, moonraker client (folder-aware upload/publish), new-design |
 | `lib/` | `common.scad` (tolerances, holes, keyholes, inserts), `slatwall.scad` (verified hook profile) |
-| `designs/` | template + calibration designs (first-layer, tolerance) |
+| `designs/` | the design template; users' own designs stay local (gitignored) |
+| `calibration/` | calibration prints (first-layer, tolerance) |
 | `config/` | example slicer profile (Ender 3 Pro), PETG overlay, print-folder map, printer.env example |
 | `examples/printers/ender3pro.md` | the reference printer's facts, limits and calibration results |
 | `docs/` | architecture, decisions, lessons learned |

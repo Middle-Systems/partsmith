@@ -1,7 +1,12 @@
+# Your designs stay local: this is a starter repo, not a place to publish parts. Only the
+# template is tracked; calibration prints live in calibration/.
+designs/*
+!designs/_template/
 # Generated artefacts — regenerate with make render / make slice
-designs/*/out/
+calibration/*/out/
+designs/_template/out/
 # Private references (photos, third-party meshes)
-designs/*/ref/
+calibration/*/ref/
 # Local printer connection details (may contain an API key)
 config/printer.env
 *.bak

@@ -5,7 +5,8 @@ import { api } from './api.ts';
 export function HomePage({ designs, queue, print }: { designs?: DesignSummary[]; queue: Queue; print?: ActivePrint }) {
   const waiting = queue.requested.length;
   const state = printerState(print);
-  const sorted = [...(designs ?? [])].sort((a, b) => b.updated - a.updated);
+  // Calibration prints are in the sidebar; the home page is the user's own projects.
+  const sorted = (designs ?? []).filter((d) => !d.calibration).sort((a, b) => b.updated - a.updated);
   return (
     <div className="page home">
       <header className="page-head">
@@ -32,7 +33,7 @@ export function HomePage({ designs, queue, print }: { designs?: DesignSummary[];
         Talk to the agent in Claude Code — what it designs, renders and slices shows up here as it happens.
       </p>
 
-      {designs && designs.length === 0 && <p className="empty">No projects yet. Ask the agent for a part.</p>}
+      {designs && sorted.length === 0 && <p className="empty">No projects yet. Ask the agent for a part.</p>}
       <ul className="project-grid">
         {sorted.map((d) => (
           <li key={d.name}>

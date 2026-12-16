@@ -136,32 +136,44 @@ function Sidebar({
       </ul>
       <h2>Projects</h2>
       {error && <p className="error">{error}</p>}
-      <ul className="projects">
-        {designs?.map((d) => (
-          <li key={d.name} className={route.page === 'design' && route.name === d.name ? 'active' : undefined}>
-            <a href={`#/d/${d.name}`}>
-              {d.hasPreview ? (
-                <img src={api.outUrl(d.name, 'preview.png', d.updated)} alt="" loading="lazy" />
-              ) : (
-                <span className="noimg" />
-              )}
-              <span>
-                <strong>{d.name}</strong>
-                <small>
-                  {ago(d.updated)}
-                  {d.stale && <em className="badge warn">stale</em>}
-                </small>
-              </span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      <ProjectList route={route} designs={designs?.filter((d) => !d.calibration)} />
+      {designs?.some((d) => d.calibration) && (
+        <>
+          <h2>Calibration</h2>
+          <ProjectList route={route} designs={designs.filter((d) => d.calibration)} />
+        </>
+      )}
       {info && (
         <p className="engine" title="Geometry backend used for slider renders">
           OpenSCAD {info.version} · {info.backend === 'default' ? 'CGAL' : info.backend}
         </p>
       )}
     </nav>
+  );
+}
+
+function ProjectList({ route, designs }: { route: Route; designs?: DesignSummary[] }) {
+  return (
+    <ul className="projects">
+      {designs?.map((d) => (
+        <li key={d.name} className={route.page === 'design' && route.name === d.name ? 'active' : undefined}>
+          <a href={`#/d/${d.name}`}>
+            {d.hasPreview ? (
+              <img src={api.outUrl(d.name, 'preview.png', d.updated)} alt="" loading="lazy" />
+            ) : (
+              <span className="noimg" />
+            )}
+            <span>
+              <strong>{d.name}</strong>
+              <small>
+                {ago(d.updated)}
+                {d.stale && <em className="badge warn">stale</em>}
+              </small>
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 

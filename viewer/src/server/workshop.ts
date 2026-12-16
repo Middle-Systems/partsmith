@@ -1,5 +1,7 @@
-// Read-only view of a workshop repo: designs/<name>/{design.md, model.scad, out/}, the printer
-// folder map and the slicer profile's bed.
+// Read-only view of a workshop repo: designs/<name>/{design.md, model.scad, out/} (and the
+// calibration prints in calibration/<name>/, same layout), the printer folder map and the slicer
+// profile's bed.
+import { existsSync } from 'node:fs';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Stats } from 'node:fs';
@@ -9,6 +11,8 @@ import type { Bed, Design, DesignSummary, GcodeInfo, OutFile } from '../shared/a
 
 export const DESIGN_NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/; // same rule as scripts/new-design.sh
 export const OUT_FILE = /^[\w][\w.-]*$/;
+/** Where designs live; names are unique across both (scripts/design-dir.sh). */
+export const DESIGN_ROOTS = ['designs', 'calibration'] as const;
 
 export class Workshop {
   readonly root: string;
@@ -18,6 +22,10 @@ export class Workshop {
 
   designDir(name: string): string {
     if (!DESIGN_NAME.test(name)) throw new NotFound(`no design ${name}`);
+    for (const top of DESIGN_ROOTS) {
+      const dir = join(this.root, top, name);
+      if (existsSync(dir)) return dir;
+    }
     return join(this.root, 'designs', name);
   }
 
@@ -27,10 +35,13 @@ export class Workshop {
   }
 
   async list(): Promise<DesignSummary[]> {
-    const entries = await readdir(join(this.root, 'designs'), { withFileTypes: true });
     const folders = await this.folders();
-    const names = entries.filter((e) => e.isDirectory() && DESIGN_NAME.test(e.name)).map((e) => e.name);
-    const designs = await Promise.all(names.map((n) => this.summary(n, folders)));
+    const names = new Set<string>();
+    for (const top of DESIGN_ROOTS) {
+      const entries = await readdir(join(this.root, top), { withFileTypes: true }).catch(() => []);
+      for (const e of entries) if (e.isDirectory() && DESIGN_NAME.test(e.name)) names.add(e.name);
+    }
+    const designs = await Promise.all([...names].map((n) => this.summary(n, folders)));
     return designs.filter((d) => d !== undefined).sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -89,6 +100,7 @@ export class Workshop {
     const mtimes = [model, readme].filter((s) => s !== undefined).map((s) => s.mtimeMs);
     return {
       name,
+      calibration: dir.startsWith(join(this.root, 'calibration')),
       folder: folders.get(name) ?? 'misc',
       hasPreview: preview !== undefined,
       stale: stl !== undefined && stl.mtimeMs < model.mtimeMs,

@@ -7,7 +7,7 @@
 #
 # The viewer starts prints you approve, so it talks to Moonraker itself. kennel isolates the
 # agent from it — never give a viewer running inside the sandbox these printer settings. It only
-# mounts designs/, lib/ and config/ from the repo.
+# mounts designs/, calibration/, lib/ and config/ from the repo.
 name: partsmith
 
 services:
@@ -17,6 +17,7 @@ services:
     ports: ["127.0.0.1:${VIEWER_PORT:-8080}:5173"]
     volumes:
       - ../designs:/workshop/designs:ro
+      - ../calibration:/workshop/calibration:ro
       - ../lib:/workshop/lib:ro
       - ../config:/workshop/config:ro
       - viewer-cache:/cache

@@ -5,7 +5,7 @@
 #   info                      Klipper + Moonraker connection info
 #   status                    Printer state, job progress, temperatures
 #   files                     List G-code files on the printer
-#   upload <file.gcode>       Upload (does not print). Design G-code (designs/<d>/out/) goes to
+#   upload <file.gcode>       Upload (does not print). Design G-code (designs/<d>/out/ or calibration/<d>/out/) goes to
 #                             <folder>/<design>[_<part>]_<MATERIAL>.gcode, folder from
 #                             config/print-folders.conf; anything else to $MOONRAKER_UPLOAD_DIR
 #   publish [design...] [--dry-run]  Upload every sliced design (or the named ones) that way;
@@ -68,12 +68,12 @@ confirm() { # confirm <message> <args...> — passes if --yes is among args
   [[ "$reply" =~ ^[Yy]$ ]] || die "aborted"
 }
 
-# Remote path for a local G-code file: designs/<d>/out/<base>.gcode → <folder>/<name>.gcode
+# Remote path for a local G-code file: {designs,calibration}/<d>/out/<base>.gcode → <folder>/<name>.gcode
 remote_path() {
   local file="$1" abs design base folder mat part
   abs="$(realpath "$file")"
-  if [[ "$abs" =~ /designs/([^/]+)/out/([^/]+)\.gcode$ ]]; then
-    design="${BASH_REMATCH[1]}" base="${BASH_REMATCH[2]}"
+  if [[ "$abs" =~ /(designs|calibration)/([^/]+)/out/([^/]+)\.gcode$ ]]; then
+    design="${BASH_REMATCH[2]}" base="${BASH_REMATCH[3]}"
     folder="$(awk -v d="$design" '$1 == d { print $2 }' "$root/config/print-folders.conf" 2>/dev/null)"
     mat="$(sed -n 's/^; filament_type = \([^;]*\).*/\1/p' "$file" | head -n 1)"
     mat="${mat:-PLA}"
@@ -152,9 +152,10 @@ case "$cmd" in
   publish)
     dry=0 designs=()
     for a in "$@"; do [[ "$a" == --dry-run ]] && dry=1 || designs+=("$a"); done
-    [[ ${#designs[@]} -gt 0 ]] || designs=($(ls "$root/designs" | grep -v '^_'))
+    source "$root/scripts/design-dir.sh"
+    [[ ${#designs[@]} -gt 0 ]] || designs=($(ls "$root/designs" "$root/calibration" 2>/dev/null | grep -v -e '^_' -e ':$' -e '^$'))
     for d in "${designs[@]}"; do
-      for f in "$root/designs/$d/out/"*.gcode; do
+      for f in "$(design_dir "$d")/out/"*.gcode; do
         [[ -f "$f" ]] || continue
         r="$(remote_path "$f")"
         [[ "$r" == archive/* ]] && continue
@@ -165,7 +166,7 @@ case "$cmd" in
     ;;
   request)
     file="${1:?usage: request <file.gcode> [reason]}"; shift
-    [[ "$(realpath "$file")" =~ /designs/[^/]+/out/[^/]+\.gcode$ ]] || die "request needs a design's G-code (designs/<name>/out/*.gcode)"
+    [[ "$(realpath "$file")" =~ /(designs|calibration)/[^/]+/out/[^/]+\.gcode$ ]] || die "request needs a design's G-code (designs/<name>/out/*.gcode)"
     remote="$(do_upload "$file")"
     # Runtime state, not source: out/ is generated and gitignored.
     jq -n --arg file "$remote" --arg local "${file##*/}" --arg sha "$(sha256sum "$file" | cut -d' ' -f1)" \

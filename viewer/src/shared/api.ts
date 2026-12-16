@@ -17,6 +17,7 @@ export interface PrinterStatus {
 
 export interface DesignSummary {
   name: string;
+  calibration: boolean; // a calibration print (calibration/<name>), not one of the user's designs
   folder: string; // printer folder from config/print-folders.conf ("misc" if unmapped)
   hasPreview: boolean;
   stale: boolean; // model.scad is newer than its STL

@@ -43,12 +43,13 @@ idea ──► designs/<name>/design.md ──► model.scad ──► out/*.stl
   `MAX_NOZZLE_C` / `MAX_BED_C`; set them for the printer in use.
 - Design for FDM: flat bottoms, overhangs ≤ 45° or supported, walls ≥ 2 × nozzle, features ≥ ~1 mm.
 - Fits come from `lib/common.scad` (`CLEARANCE_*`, `HOLE_COMP`, `SCREW_CLEARANCE`), calibrated with
-  `designs/tolerance-test` per printer + material — never ad-hoc tweaks.
+  `calibration/tolerance-test` per printer + material — never ad-hoc tweaks.
 - Prefer one-piece parts; split only when there's no other way.
 - Don't trust photo measurements for fits: ask for calipers, and print a cheap template/coupon first.
 - Keep each `design.md` revision log current (what changed, why, print results).
-- Generated files (`out/`) and private references (`ref/`) are gitignored; never commit
-  third-party meshes you don't have the rights to publish.
+- `designs/` is gitignored except `_template`: this is a starter repo, so designs stay on the user's
+  machine and are never committed. Calibration prints live in `calibration/`; their `out/` and `ref/`
+  are gitignored too. Never commit third-party meshes you don't have the rights to publish.
 
 ## Environment
 Runs in a kennel sandbox (read-only `.kennel/`, `.devcontainer/`, `.mcp.json`; allowlisted egress;

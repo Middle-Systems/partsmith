@@ -7,7 +7,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 name="${1:?usage: slice.sh <design-name> [profile] [prusa-slicer args]}"
 profile="${2:-default}"
 shift $(( $# >= 2 ? 2 : 1 ))
-out="$root/designs/$name/out"
+source "$root/scripts/design-dir.sh"
+dir="$(design_dir "$name")"
+out="$dir/out"
 stl="$out/$name.stl"
 ini="$root/config/slicer/$profile.ini"
 
@@ -15,7 +17,7 @@ ini="$root/config/slicer/$profile.ini"
 [[ -f "$ini" ]] || { echo "error: profile $ini not found" >&2; exit 1; }
 # Per-design overrides (supports, perimeters, ...) live next to the model.
 design_ini=()
-[[ -f "$root/designs/$name/slice.ini" ]] && design_ini=(--load "$root/designs/$name/slice.ini")
+[[ -f "$dir/slice.ini" ]] && design_ini=(--load "$dir/slice.ini")
 slicer="$(command -v prusa-slicer || command -v PrusaSlicer || true)"
 [[ -n "$slicer" ]] || { echo "error: prusa-slicer not installed (see README Setup)" >&2; exit 1; }
 

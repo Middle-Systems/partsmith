@@ -5,7 +5,9 @@ FILAMENT ?=
 # Extra prusa-slicer args, e.g. SLICE_ARGS="--perimeters 4 --fill-density 40%"
 SLICE_ARGS ?=
 
-OUT   = designs/$(NAME)/out
+# A design lives in designs/<name> or calibration/<name> (scripts/design-dir.sh).
+DIR   = $(firstword $(wildcard designs/$(NAME) calibration/$(NAME)) designs/$(NAME))
+OUT   = $(DIR)/out
 STL   = $(OUT)/$(NAME).stl
 GCODE = $(OUT)/$(NAME).gcode
 
@@ -56,7 +58,7 @@ status:
 	@scripts/moonraker.sh status
 
 list:
-	@ls designs | grep -v '^_'
+	@ls designs | grep -v '^_'; ls calibration | sed 's/$$/  (calibration)/'
 
 clean: require-name
 	rm -rf $(OUT)

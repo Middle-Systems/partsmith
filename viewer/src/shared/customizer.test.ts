@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { parseParams, toDefines } from './customizer.ts';
 
 const design = (name: string) =>
-  readFileSync(new URL(`../../../designs/${name}/model.scad`, import.meta.url), 'utf8');
+  readFileSync(new URL(`../../../calibration/${name}/model.scad`, import.meta.url), 'utf8');
 
 test('workshop style: sections, trailing descriptions, hidden and derived values', () => {
   const params = parseParams(design('tolerance-test'));

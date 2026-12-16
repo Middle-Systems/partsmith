@@ -76,7 +76,7 @@ test('wire format round trip', () => {
   assert.deepEqual([...back.typeIds], [...tp.typeIds]);
 });
 
-const sliced = new URL('../../../designs/tolerance-test/out/tolerance-test.gcode', import.meta.url);
+const sliced = new URL('../../../calibration/tolerance-test/out/tolerance-test.gcode', import.meta.url);
 test('real PrusaSlicer output', { skip: !existsSync(sliced) && 'tolerance-test not sliced' }, () => {
   const text = readFileSync(sliced, 'utf8');
   const tp = parseToolpath(text);

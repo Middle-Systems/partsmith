@@ -1,4 +1,4 @@
-// partsmith viewer: watches a workshop repo's designs/ and serves the web app + API.
+// partsmith viewer: watches a workshop repo's designs/ (and calibration/) and serves the web app + API.
 //   node src/server/main.ts [--dev]
 // Env: WORKSHOP (repo root, default: the repo this viewer lives in), PORT (5173), HOST (0.0.0.0),
 //      VIEWER_WATCH=polling|native (polling: bind mounts from Windows/macOS hosts miss native events),
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { watch } from 'chokidar';
 import { Moonraker, waitingFor } from '@partsmith/printer/moonraker';
 import { Printer } from './printer.ts';
-import { BadRequest, NotFound, Workshop } from './workshop.ts';
+import { BadRequest, DESIGN_ROOTS, NotFound, Workshop } from './workshop.ts';
 import { CACHE_DIR, Renderer } from './render.ts';
 import type { ActivePrint, RenderRequest, ServerEvent } from '../shared/api.ts';
 
@@ -205,17 +205,17 @@ function emit(event: ServerEvent) {
 }
 
 const polling = (process.env.VIEWER_WATCH ?? 'polling') === 'polling';
-const watcher = watch([join(root, 'designs'), join(root, 'lib'), join(root, 'config')], {
+const watcher = watch([...DESIGN_ROOTS.map((d) => join(root, d)), join(root, 'lib'), join(root, 'config')], {
   ignoreInitial: true,
   backend: polling ? 'polling' : 'auto',
   pollingInterval: 1000,
   awaitWriteFinish: { stabilityThreshold: 700, pollInterval: 200 },
   ignored: (path: string) =>
-    path.split(sep).includes(CACHE_DIR) || /[/\\]designs[/\\][^/\\]+[/\\]ref([/\\]|$)/.test(path),
+    path.split(sep).includes(CACHE_DIR) || /[/\\](designs|calibration)[/\\][^/\\]+[/\\]ref([/\\]|$)/.test(path),
 });
 watcher.on('all', (event, path) => {
   const [top, design, ...rest] = relative(root, path).split(sep);
-  if (top !== 'designs') return emit({ type: 'designs' }); // lib/ or config/ change
+  if (!(DESIGN_ROOTS as readonly string[]).includes(top)) return emit({ type: 'designs' }); // lib/ or config/ change
   if (!design) return;
   if (rest.length === 0 && (event === 'addDir' || event === 'unlinkDir')) return emit({ type: 'designs' });
   emit({ type: 'changed', design });

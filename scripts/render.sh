@@ -6,7 +6,8 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 name="${1:?usage: render.sh <design-name> [openscad args]}"
 shift
-dir="$root/designs/$name"
+source "$root/scripts/design-dir.sh"
+dir="$(design_dir "$name")"
 src="$dir/model.scad"
 out="$dir/out"
 
