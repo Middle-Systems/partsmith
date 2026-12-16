@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Bed } from '../shared/api.ts';
 import { decodeToolpath, type Toolpath } from '../shared/gcode.ts';
@@ -93,12 +94,6 @@ export function GcodeView({ url, bed, fitKey, follow }: { url: string; bed: Bed;
     scene?.current.dispose();
   }, [scene]);
 
-  if (scene && tp) {
-    const start = layer > 0 ? scene.layerEnds[layer - 1] : 0;
-    scene.below.setDrawRange(0, start);
-    scene.current.setDrawRange(start, scene.layerEnds[layer] - start);
-  }
-
   const max = (tp?.layers.length ?? 1) - 1;
   // Follow the print: the layer whose first extrusion the printer's file position has passed.
   useEffect(() => {
@@ -135,6 +130,7 @@ export function GcodeView({ url, bed, fitKey, follow }: { url: string; bed: Bed;
             <lineSegments geometry={scene.current}>
               <lineBasicMaterial vertexColors />
             </lineSegments>
+            <LayerRange scene={scene} layer={layer} />
           </ZUp>
         )}
         <Fit box={scene?.box} fitKey={fitKey} />
@@ -201,6 +197,20 @@ export function GcodeView({ url, bed, fitKey, follow }: { url: string; bed: Bed;
       )}
     </div>
   );
+}
+
+type Layered = { below: THREE.BufferGeometry; current: THREE.BufferGeometry; layerEnds: number[] };
+/** Shows layers below `layer` grey and `layer` itself in colour. The canvas renders on demand
+ * and draw ranges aren't props, so this asks for the redraw itself. */
+function LayerRange({ scene, layer }: { scene: Layered; layer: number }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useLayoutEffect(() => {
+    const start = layer > 0 ? scene.layerEnds[layer - 1] : 0;
+    scene.below.setDrawRange(0, start);
+    scene.current.setDrawRange(start, scene.layerEnds[layer] - start);
+    invalidate();
+  }, [scene, layer, invalidate]);
+  return null;
 }
 
 function countTypes(tp: Toolpath, start: number, end: number, match: (typeId: number) => boolean): number {

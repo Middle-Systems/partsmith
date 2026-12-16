@@ -21,7 +21,9 @@ export function ZUp({ children, offset }: { children: ReactNode; offset?: [numbe
 
 export function Stage({ bed, children }: { bed: Bed; children: ReactNode }) {
   return (
-    <Canvas camera={{ fov: 35, near: 1, far: 5000, position: [150, 150, 250] }}>
+    // Render on demand: a static scene costs nothing, and software-rendered WebGL (the agent's
+    // browser) stays responsive. Controls and prop changes invalidate; manual moves must too.
+    <Canvas frameloop="demand" camera={{ fov: 35, near: 1, far: 5000, position: [150, 150, 250] }}>
       <color attach="background" args={['#1d2025']} />
       <hemisphereLight args={['#ffffff', '#445', 1.4]} />
       <directionalLight position={[200, 400, 300]} intensity={1.6} />
@@ -47,7 +49,7 @@ export function Stage({ bed, children }: { bed: Bed; children: ReactNode }) {
  * update, so re-renders and layer changes don't move the camera.
  */
 export function Fit({ box, fitKey }: { box?: THREE.Box3; fitKey: string }) {
-  const { camera, controls } = useThree();
+  const { camera, controls, invalidate } = useThree();
   const [fitted, setFitted] = useState<string>();
   useEffect(() => {
     if (!box || box.isEmpty() || fitted === fitKey || !controls) return;
@@ -59,8 +61,9 @@ export function Fit({ box, fitKey }: { box?: THREE.Box3; fitKey: string }) {
     const orbit = controls as unknown as OrbitControlsImpl;
     orbit.target.copy(target);
     orbit.update();
+    invalidate();
     setFitted(fitKey);
-  }, [box, fitKey, fitted, camera, controls]);
+  }, [box, fitKey, fitted, camera, controls, invalidate]);
   return null;
 }
 
