@@ -48,6 +48,9 @@ devcontainer:
 # The server inside the sandbox must listen on 0.0.0.0, not localhost.
 ports: [5173, 8443]
 
+browser:
+  ports: [5173]
+
 hardening:
   readonly_rootfs: false
   # e.g. "runsc" for gVisor, if installed.

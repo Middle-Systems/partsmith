@@ -1,4 +1,4 @@
-# kennel:generated sha256=3f5419980bf8f4ee8d668c8481228743ff30280193dfbdc05bb4f366bd34ba5f
+# kennel:generated sha256=a30e6911e1db4f03eb5dd4313af9dbdf2d6a71c9694db3a12fe85a6d179c72ba
 # Sandbox topology for partsmith (kennel docs: architecture.md).
 #
 #   agent   --sandbox (internal, host-isolated)-->  gateway  --egress-->  internet
@@ -27,10 +27,18 @@ networks:
     driver_opts:
       com.docker.network.bridge.gateway_mode_ipv4: isolated
   egress: {}
+  mcp-browser:
+    # browser's own network: its MCP server, kennel's proxy in front of it and its egress
+    # forwarder. Internal and host-isolated like `sandbox`; the agent is not on it.
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
 
 volumes:
   agent-home: {}
   audit: {}
+  audit-mcpproxy-browser: {}
+  audit-mcpegress-browser: {}
   audit-mcpproxy-printer: {}
   mcpsecrets-printer: {}
   cache-bridge-node_modules: {}
@@ -105,6 +113,8 @@ services:
     depends_on:
       gateway:
         condition: service_healthy
+      mcpproxy-browser:
+        condition: service_healthy
       mcpproxy-printer:
         condition: service_healthy
     init: true
@@ -132,13 +142,13 @@ services:
       KENNEL_STARTED_IMAGE: "${KENNEL_AGENT_IMAGE:-}"
       KENNEL_STARTED_KENNEL: "${KENNEL_BUILD:-}"
       LANG: "C.UTF-8"
-      NO_PROXY: "gateway,localhost,127.0.0.1,printer"
+      NO_PROXY: "gateway,localhost,127.0.0.1,browser,printer"
       NPM_CONFIG_FUND: "false"
       NPM_CONFIG_UPDATE_NOTIFIER: "false"
       all_proxy: "http://gateway:3128"
       http_proxy: "http://gateway:3128"
       https_proxy: "http://gateway:3128"
-      no_proxy: "gateway,localhost,127.0.0.1,printer"
+      no_proxy: "gateway,localhost,127.0.0.1,browser,printer"
     volumes:
       - type: bind
         source: ${KENNEL_WORKSPACE:-..}
@@ -160,6 +170,101 @@ services:
       - type: volume
         source: cache-viewer-node_modules
         target: /workspace/viewer/node_modules
+
+  # ---- MCP server "browser" (kennel docs: decisions/0011) ----
+  # The agent reaches it only as http://browser:8931/mcp, through kennel's audit proxy.
+  mcpproxy-browser:
+    image: ${KENNEL_GATEWAY_IMAGE:-kennel-gateway:local}
+    entrypoint: ["/kennel", "mcp-proxy"]
+    command: ["--config", "/etc/kennel/mcp/proxy.json", "--audit-dir", "/var/log/kennel", "--audit-max-size-mb", "50", "--audit-max-files", "5"]
+    healthcheck:
+      test: ["CMD", "/kennel", "mcp-proxy", "healthcheck"]
+      interval: 2s
+      timeout: 3s
+      start_period: 3s
+      retries: 3
+    networks:
+      sandbox:
+        aliases: [browser]
+      mcp-browser: {}
+    depends_on:
+      mcp-browser:
+        condition: service_started
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 256
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ${KENNEL_STATE:-../.kennel/state}/mcp/browser
+        target: /etc/kennel/mcp
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: audit-mcpproxy-browser
+        target: /var/log/kennel
+
+  mcp-browser:
+    image: "kennel-partsmith-browser:local"
+    # Built by `kennel up` from the pinned files in ./browser (kennel docs: decisions/0015).
+    build:
+      context: ./browser
+    # Only on its own network: it can talk to kennel's proxy and egress forwarder, nothing else.
+    networks: [mcp-browser]
+    depends_on:
+      mcpegress-browser:
+        condition: service_healthy
+    # A uid of its own: never root, never yours, never another server's or kennel's (ADR 0011).
+    user: "61000:61000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=1g,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    pids_limit: 512
+    restart: unless-stopped
+    environment:
+      HOME: "/tmp"
+
+  mcpegress-browser:
+    image: ${KENNEL_GATEWAY_IMAGE:-kennel-gateway:local}
+    entrypoint: ["/kennel", "mcp-egress"]
+    command: ["--config", "/etc/kennel/mcp/egress.json", "--audit-dir", "/var/log/kennel", "--audit-max-size-mb", "50", "--audit-max-files", "5"]
+    healthcheck:
+      test: ["CMD", "/kennel", "mcp-egress", "healthcheck"]
+      interval: 2s
+      timeout: 3s
+      start_period: 3s
+      retries: 3
+    networks:
+      mcp-browser:
+        # The names browser dials. Each port relays to one fixed target:
+        #   preview-5173:5173 -> agent:5173
+        aliases: [preview-5173]
+      # Only to dial the agent's ports above; it listens on mcp-browser only, never here.
+      sandbox: {}
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 256
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ${KENNEL_STATE:-../.kennel/state}/mcp/browser
+        target: /etc/kennel/mcp
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: audit-mcpegress-browser
+        target: /var/log/kennel
 
   # ---- MCP server "printer" (kennel docs: decisions/0011) ----
   # The agent reaches it only as http://printer:8080/mcp, through kennel's audit proxy.
