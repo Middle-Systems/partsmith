@@ -5,6 +5,10 @@
 // Coordinates: x = 0 is the mount's back face, -x points into the wall; y = 0 is the top of the
 // tongue ("neck top"), +y up; the hook is extruded along z for `width`.
 // Print the mount so this profile lies in the bed plane: layers then run along the hook.
+//
+// Put the hook at the very top of the mount: nothing may rise above the neck top (y = 0) at the
+// wall. The hook goes in by tilting the part (bottom out, lip up behind the slat, then swing the
+// bottom in), so any plate or body above the neck swings into the slat above and blocks it.
 include <common.scad>
 
 SLAT_T      = 4.4;   // tongue / lip thickness
