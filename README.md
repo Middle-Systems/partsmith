@@ -11,8 +11,9 @@ queues it for you to print, while you watch every step.
 ![Status: early](https://img.shields.io/badge/status-early-orange.svg)
 ![Klipper + Moonraker](https://img.shields.io/badge/printer-Klipper%20%2B%20Moonraker-informational.svg)
 
-[Why](#why-partsmith) · [Quick start](#quick-start) · [How it works](#how-it-works) ·
-[Safety](#safety) · [Roadmap](#roadmap) · [Development](#development) · [Docs](docs/)
+[A look around](#a-look-around) · [Why](#why-partsmith) · [Quick start](#quick-start) ·
+[How it works](#how-it-works) · [Safety](#safety) · [Roadmap](#roadmap) ·
+[Development](#development) · [Docs](docs/)
 
 </div>
 
@@ -24,6 +25,11 @@ partsmith turns a request like that into a parametric OpenSCAD model, renders an
 slices it for your printer and material, and sends you a print request. You review the model in
 the app, check that the bed is clear and press **Start print**.
 
+<p align="center">
+  <img src="docs/images/design-preview.png" width="900"
+       alt="A cookie-cutter project in the partsmith app: the 3D model previewing the agent's proposed design change, which waits beside it for you to approve or reject">
+</p>
+
 ## Features
 
 - **Designs from a description.** The agent writes a spec first, asks about anything that
@@ -34,9 +40,36 @@ the app, check that the bed is clear and press **Start print**.
   without touching the agent's files.
 - **Prints for FDM.** Orientation, supports kept off functional surfaces, and fits calibrated for
   your printer and filament with built-in test prints.
+- **Answers in the app.** When a decision is easier with the model in view, the agent asks there:
+  pick an option or write your own, or preview a proposed change on the model before approving it.
 - **You stay in control.** The agent can upload and request a print; only you can start one. A
   print queue and an active-print page with pause, cancel and emergency stop.
 - **Runs at home.** Everything runs on your machine next to your printer. Nothing is hosted.
+
+## A look around
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/home.png"
+      alt="The workbench: recent projects with print time and filament, and what's waiting for you"></td>
+    <td width="50%"><img src="docs/images/design-params.png"
+      alt="A project's parameters as sliders next to the 3D model"></td>
+  </tr>
+  <tr>
+    <td><b>Your workbench.</b> Every project the agent is working on, and what's waiting for you.</td>
+    <td><b>Sliders for every dimension.</b> Try a value and see the model re-render.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/layers.png"
+      alt="Layer-by-layer G-code preview with supports, perimeters and infill in colour"></td>
+    <td><img src="docs/images/queue.png"
+      alt="The print queue with two print requests from the agent, each with time, filament and temperatures"></td>
+  </tr>
+  <tr>
+    <td><b>Check the slice.</b> Step through the G-code layer by layer and see where supports land.</td>
+    <td><b>You press start.</b> The agent's print requests wait in the queue until you accept them.</td>
+  </tr>
+</table>
 
 ## Why partsmith
 
@@ -129,6 +162,7 @@ account. It ships tools, instructions and the app, not Claude access. See decisi
 - [x] Script pipeline: OpenSCAD → STL → PrusaSlicer, with a temperature guard
 - [x] The app: projects, parameter sliders, layer preview, print queue, active print
 - [x] Printer bridge as a kennel MCP server, with mutual TLS and guarded uploads
+- [x] The agent's questions and design proposals, answered in the app
 - [ ] CAD and slicer as MCP servers
 - [ ] A chat panel in the app
 - [ ] Print monitoring with auto-pause, and guided tuning
