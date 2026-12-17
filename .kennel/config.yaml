@@ -93,7 +93,7 @@ git:
 mcp:
   servers:
     - name: printer
-      remote: "https://192.168.1.207:8765/mcp"
+      remote: "https://host.docker.internal:8765/mcp"
       tls:
         ca: bridge_ca
         client_cert: bridge_agent_cert
@@ -105,3 +105,16 @@ mcp:
         - {name: bridge_ca, source_file: ~/.config/kennel/print-bridge/ca.crt}
         - {name: bridge_agent_cert, source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.crt}
         - {name: bridge_agent_key, source_file: ~/.config/kennel/print-bridge/issued/kennel-agent.key}
+    - name: partsmith
+      remote: "https://host.docker.internal:8766/mcp"
+      tls:
+        ca: app_ca
+        client_cert: app_agent_cert
+        client_key: app_agent_key
+        server_name: partsmith
+      routes: # make wait-user: long-polls for your answers
+        - { path: /agent/inbox, methods: [ GET ] }
+      secrets:
+        - { name: app_ca, source_file: ~/.config/kennel/partsmith-app/ca.crt }
+        - { name: app_agent_cert, source_file: ~/.config/kennel/partsmith-app/issued/kennel-agent.crt }
+        - { name: app_agent_key, source_file: ~/.config/kennel/partsmith-app/issued/kennel-agent.key }

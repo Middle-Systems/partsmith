@@ -1,4 +1,4 @@
-# kennel:generated sha256=a30e6911e1db4f03eb5dd4313af9dbdf2d6a71c9694db3a12fe85a6d179c72ba
+# kennel:generated sha256=6f25ef71f024127031b5f59f77654896e7912cac135579b043009ceb9308d932
 # Sandbox topology for partsmith (kennel docs: architecture.md).
 #
 #   agent   --sandbox (internal, host-isolated)-->  gateway  --egress-->  internet
@@ -39,10 +39,14 @@ volumes:
   audit: {}
   audit-mcpproxy-browser: {}
   audit-mcpegress-browser: {}
+  audit-mcpproxy-partsmith: {}
   audit-mcpproxy-printer: {}
+  mcpsecrets-partsmith: {}
   mcpsecrets-printer: {}
+  cache-app-server-node_modules: {}
   cache-bridge-node_modules: {}
   cache-node_modules: {}
+  cache-packages-agent-auth-node_modules: {}
   cache-packages-printer-node_modules: {}
   cache-viewer-node_modules: {}
 
@@ -115,6 +119,8 @@ services:
         condition: service_healthy
       mcpproxy-browser:
         condition: service_healthy
+      mcpproxy-partsmith:
+        condition: service_healthy
       mcpproxy-printer:
         condition: service_healthy
     init: true
@@ -142,13 +148,13 @@ services:
       KENNEL_STARTED_IMAGE: "${KENNEL_AGENT_IMAGE:-}"
       KENNEL_STARTED_KENNEL: "${KENNEL_BUILD:-}"
       LANG: "C.UTF-8"
-      NO_PROXY: "gateway,localhost,127.0.0.1,browser,printer"
+      NO_PROXY: "gateway,localhost,127.0.0.1,browser,partsmith,printer"
       NPM_CONFIG_FUND: "false"
       NPM_CONFIG_UPDATE_NOTIFIER: "false"
       all_proxy: "http://gateway:3128"
       http_proxy: "http://gateway:3128"
       https_proxy: "http://gateway:3128"
-      no_proxy: "gateway,localhost,127.0.0.1,browser,printer"
+      no_proxy: "gateway,localhost,127.0.0.1,browser,partsmith,printer"
     volumes:
       - type: bind
         source: ${KENNEL_WORKSPACE:-..}
@@ -159,11 +165,17 @@ services:
         source: agent-home
         target: /home/dev
       - type: volume
+        source: cache-app-server-node_modules
+        target: /workspace/app-server/node_modules
+      - type: volume
         source: cache-bridge-node_modules
         target: /workspace/bridge/node_modules
       - type: volume
         source: cache-node_modules
         target: /workspace/node_modules
+      - type: volume
+        source: cache-packages-agent-auth-node_modules
+        target: /workspace/packages/agent-auth/node_modules
       - type: volume
         source: cache-packages-printer-node_modules
         target: /workspace/packages/printer/node_modules
@@ -266,6 +278,84 @@ services:
         source: audit-mcpegress-browser
         target: /var/log/kennel
 
+  # ---- MCP server "partsmith" (kennel docs: decisions/0011) ----
+  # The agent reaches it only as http://partsmith:8080/mcp, through kennel's audit proxy.
+  mcpproxy-partsmith:
+    image: ${KENNEL_GATEWAY_IMAGE:-kennel-gateway:local}
+    entrypoint: ["/kennel", "mcp-proxy"]
+    command: ["--config", "/etc/kennel/mcp/proxy.json", "--audit-dir", "/var/log/kennel", "--audit-max-size-mb", "50", "--audit-max-files", "5"]
+    healthcheck:
+      test: ["CMD", "/kennel", "mcp-proxy", "healthcheck"]
+      interval: 2s
+      timeout: 3s
+      start_period: 3s
+      retries: 3
+    networks:
+      sandbox:
+        aliases: [partsmith]
+      # Remote server: the proxy dials exactly one declared endpoint, nothing a request carries.
+      egress: {}
+    # The server runs on the machine running Docker. Docker Desktop resolves this name itself;
+    # Linux Docker Engine only for a container given it. Only this proxy is: never the agent.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on:
+      mcpsecrets-partsmith:
+        condition: service_healthy
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 256
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ${KENNEL_STATE:-../.kennel/state}/mcp/partsmith
+        target: /etc/kennel/mcp
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: audit-mcpproxy-partsmith
+        target: /var/log/kennel
+      # The auth secret and CA file, staged for this proxy's uid by mcpsecrets-partsmith.
+      - type: volume
+        source: mcpsecrets-partsmith
+        target: /run/secrets
+        read_only: true
+        volume:
+          nocopy: true
+
+  # Copies partsmith's secrets into mcpsecrets-partsmith, owned by 65532:65532 with mode 0400, then
+  # idles. Root with exactly CHOWN (hand the copies over) and DAC_READ_SEARCH (read your 0600
+  # files); no network, read-only root, kennel's own binary only (ADR 0011).
+  mcpsecrets-partsmith:
+    image: ${KENNEL_GATEWAY_IMAGE:-kennel-gateway:local}
+    entrypoint: ["/kennel", "mcp-secrets"]
+    command: ["--from", "/in", "--to", "/out", "--uid", "65532", "--gid", "65532"]
+    healthcheck:
+      test: ["CMD", "/kennel", "mcp-secrets", "healthcheck", "--to", "/out", "--uid", "65532", "--gid", "65532"]
+      interval: 2s
+      timeout: 3s
+      start_period: 3s
+      retries: 3
+    network_mode: none
+    user: "0:0"
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_READ_SEARCH]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 32m
+    pids_limit: 16
+    restart: unless-stopped
+    volumes:
+      # Your secret files are bind-mounted under /in by .kennel/state/compose.override.yaml.
+      - type: volume
+        source: mcpsecrets-partsmith
+        target: /out
+        volume:
+          nocopy: true
+
   # ---- MCP server "printer" (kennel docs: decisions/0011) ----
   # The agent reaches it only as http://printer:8080/mcp, through kennel's audit proxy.
   mcpproxy-printer:
@@ -283,6 +373,9 @@ services:
         aliases: [printer]
       # Remote server: the proxy dials exactly one declared endpoint, nothing a request carries.
       egress: {}
+    # The server runs on the machine running Docker. Docker Desktop resolves this name itself;
+    # Linux Docker Engine only for a container given it. Only this proxy is: never the agent.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
       mcpsecrets-printer:
         condition: service_healthy
