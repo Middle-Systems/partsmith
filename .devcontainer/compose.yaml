@@ -1,4 +1,4 @@
-# kennel:generated sha256=6f25ef71f024127031b5f59f77654896e7912cac135579b043009ceb9308d932
+# kennel:generated sha256=8bba516fb50640f1cc329473c393016d24fdd1fd3394b9ac0de87b7b1e777ccb
 # Sandbox topology for partsmith (kennel docs: architecture.md).
 #
 #   agent   --sandbox (internal, host-isolated)-->  gateway  --egress-->  internet
@@ -133,8 +133,11 @@ services:
     mem_limit: 8g
     cpus: ${KENNEL_CPUS:-4}
     read_only: false
+    # exec: Docker mounts a tmpfs noexec unless told otherwise, and toolchains build and run
+    # binaries in /tmp (`go test`, `go run`). It protects nothing: the workspace is writable and
+    # executable.
     tmpfs:
-      - /tmp:rw,nosuid,nodev,size=1g,mode=1777
+      - /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777
     environment:
       ALL_PROXY: "http://gateway:3128"
       BRIDGE_URL: "http://printer:8080"

@@ -1,4 +1,4 @@
-# kennel:generated sha256=69d5ed1e245c2473e5b8ea178ef33366aa31b3347af84dc1f616f1f6ff409d6f
+# kennel:generated sha256=7a0108104d49503cf9a922e122623949e09d377457a613b4b58ae3d548dbe7dc
 # Agent image for partsmith.
 # Built on the HOST network (not sandboxed). At run time the container is attached only to the
 # internal `sandbox` network, so it reaches the internet only through the gateway.
@@ -17,7 +17,15 @@ COPY agent/claude/package.json agent/claude/package-lock.json* ./
 # a recorded sha512 integrity hash: `npm ci` fails if the registry serves different bytes.
 RUN npm ci --omit=dev --no-audit --no-fund
 
-FROM debian:bookworm-slim@sha256:3783cc01769c7b2b1b83a5c5ad96c815348e28ed7da68e2e3687004faa906251 AS agent
+FROM tool-node AS openspec
+WORKDIR /opt/openspec
+COPY agent/openspec/package.json agent/openspec/package-lock.json ./
+# OpenSpec 2.4.1 is installed from an npm lockfile (every package checked against a recorded
+# sha512 integrity hash) without running any package's install scripts.
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
+ && cp /usr/local/bin/node /opt/openspec/node
+
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS agent
 ARG UID
 ARG GID
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -49,6 +57,14 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 COPY --from=tool-node /usr/local/ /usr/local/
 RUN rm -f /usr/local/bin/yarn /usr/local/bin/yarnpkg && corepack enable
 COPY --from=agent-claude /opt/claude /opt/claude
+# OpenSpec runs on its own copy of the pinned Node, so a project without the node stack gets no `node`
+# on PATH, and the root-owned wrapper comes before the agent's writable bin directories.
+COPY --from=openspec /opt/openspec /opt/openspec
+COPY --chmod=0755 <<"EOF" /usr/local/bin/openspec
+#!/bin/sh
+exec /opt/openspec/node /opt/openspec/node_modules/.bin/openspec "$@"
+EOF
+RUN openspec --version
 
 # kennel's files (decisions/0013), root-owned: `kennel-status` (notices, the status line, the session
 # context), and for Claude Code a wrapper that starts it with kennel's settings, plugin and MCP servers.
@@ -119,6 +135,36 @@ user_statusline() {
     printf '%s' "$c"
     return
   done
+}
+
+# sanitize: the user's status line as text the terminal only prints. The agent can write the file
+# that line comes from, so every control byte (C0, DEL, C1 in UTF-8) is dropped, except colour
+# (ESC [ digits ; m), which is kept only when colour is on. Otherwise a carriage return, a cursor
+# move or an unterminated OSC could overdraw or swallow kennel's mark (spike S16).
+sanitize() {
+  LC_ALL=C awk -v e="$esc" -v keep="$c_off" '
+    BEGIN {
+      for (i = 1; i < 32; i++) ctl = ctl sprintf("%c", i)
+      ctl = ctl sprintf("%c", 127)
+      for (i = 128; i < 160; i++) c1 = c1 sprintf("%c", i)
+      lead = sprintf("%c", 194)
+      sgr = "^" e "[[][0-9;]*m"
+    }
+    {
+      s = $0; out = ""
+      while (s != "") {
+        if (match(s, sgr)) {
+          if (keep != "") out = out substr(s, 1, RLENGTH)
+          s = substr(s, RLENGTH + 1)
+          continue
+        }
+        c = substr(s, 1, 1)
+        if (c == lead && index(c1, substr(s, 2, 1)) > 0) { s = substr(s, 3); continue }
+        if (index(ctl, c) == 0) out = out c
+        s = substr(s, 2)
+      }
+      printf "%s", out
+    }'
 }
 
 # bar <percent>: eight cells, green / amber / red as it fills.
@@ -192,12 +238,13 @@ EOF
   if [ -n "$cmd" ]; then
     run=sh
     command -v bash >/dev/null 2>&1 && run=bash
-    mine=$(printf '%s' "$input" | "$run" -c "$cmd" 2>/dev/null | head -n 1)
+    mine=$(printf '%s' "$input" | "$run" -c "$cmd" 2>/dev/null | head -n 1 | sanitize)
   fi
   if [ -n "$mine" ]; then
-    # Yours, then kennel's compact segment: health, add-ons.
-    add "$mine"
+    # kennel's mark first, so nothing your line prints can stand in for it (decisions/0017), then
+    # yours with its colour reset, then kennel's add-ons.
     add "$(health)"
+    add "$mine$c_off"
     add "$(addons)"
   else
     add "$(health)"
@@ -256,7 +303,9 @@ exec "$real" --settings "$kit/settings.json" --plugin-dir "$kit/plugin" "$@"
 KENNEL_EOF_CLAUDE
 COPY --chmod=0644 <<"KENNEL_EOF_SETTINGS" /etc/kennel/claude/settings.json
 {
-  "statusLine": {"type": "command", "command": "kennel-status --statusline", "padding": 0}
+  "statusLine": {"type": "command", "command": "kennel-status --statusline", "padding": 0},
+  "disableAllHooks": false,
+  "enabledPlugins": {"kennel@inline": true}
 }
 KENNEL_EOF_SETTINGS
 COPY --chmod=0644 <<"KENNEL_EOF_PLUGIN" /etc/kennel/claude/plugin/.claude-plugin/plugin.json
