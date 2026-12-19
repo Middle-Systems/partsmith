@@ -36,6 +36,7 @@ export const api = {
   printer: () => fetch('/api/printer').then(json<ActivePrint>),
   queue: () => fetch('/api/queue').then(json<Queue>),
   queueAction: (key: string, action: 'accept' | 'dismiss' | 'up' | 'down') => post<Queue>('/api/queue', { key, action }),
+  addToQueue: (design: string, file: string) => post<PrintRequest>('/api/queue/add', { design, file }),
   startPrint: (key: string) => post<PrintRequest>('/api/queue', { key, action: 'start', bedClear: true }),
   printerAction: (action: 'pause' | 'resume' | 'cancel' | 'emergency-stop') =>
     post<{ done: boolean; message: string }>(`/api/printer/${action}`, {}),

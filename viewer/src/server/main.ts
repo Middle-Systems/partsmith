@@ -146,6 +146,27 @@ app.post<{ Body: { key: string; action: 'accept' | 'dismiss' | 'start' | 'up' | 
     return printer.queue();
   },
 );
+// The user queues a design's sliced file themselves (no request from the agent needed).
+app.post<{ Body: { design: string; file: string } }>(
+  '/api/queue/add',
+  {
+    schema: {
+      body: {
+        type: 'object',
+        required: ['design', 'file'],
+        additionalProperties: false,
+        properties: { design: { type: 'string', maxLength: 80 }, file: { type: 'string', maxLength: 200 } },
+      },
+    },
+  },
+  async (req) => {
+    const { design, file } = req.body;
+    req.log.info({ design, file }, 'queue add');
+    const entry = await printer.add(design, file);
+    emit({ type: 'queue' });
+    return entry;
+  },
+);
 app.post<{ Params: { action: string } }>('/api/printer/:action', async (req) => {
   const { action } = req.params;
   req.log.info({ action }, 'printer action');

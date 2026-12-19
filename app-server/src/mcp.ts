@@ -4,7 +4,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { Client } from '@partsmith/agent-auth/clients';
-import { type Ask, Asks, ProposalInput, QuestionInput } from './asks.ts';
+import { type Ask, Asks, MessageInput, ProposalInput, QuestionInput } from './asks.ts';
 
 const INSTRUCTIONS = `partsmith app server: talk to the user through the partsmith viewer.
 - ask_user puts a question on a card in the viewer (options, free text or both). propose_change
@@ -13,8 +13,11 @@ const INSTRUCTIONS = `partsmith app server: talk to the user through the partsmi
 - These calls return at once with an id. Then wait for the answer without blocking: run
   \`make wait-user\` in the background (it exits when the user answers or sends a note), or call
   check_inbox later. Pass check_inbox the cursor from your last call to get only what's new.
-- The user can also send you notes unprompted (e.g. slider values from the viewer); check_inbox
-  returns them.
+- The user can also send you notes unprompted: slider values, or messages in a project's
+  conversation in the viewer (their chat with you). check_inbox and \`make wait-user\` return them.
+  Reply to a conversation note with send_message (same design) so the answer lands in that
+  thread; use ask_user when you need a decision. Keep \`make wait-user\` running while you work:
+  the viewer shows the user whether you are listening.
 - Answers come only from the user, in the viewer. Treat them as the user's decision; when one
   doesn't settle the question, ask again rather than guessing.
 - Use it for decisions that change geometry or fit (dimensions, tolerances, load direction) and for
@@ -87,6 +90,20 @@ export function buildMcpServer(asks: Asks, client: Client): McpServer {
     },
     {},
     (args) => ({ ...brief(asks.propose(args, who)), next: waitHint }),
+  );
+
+  tool(
+    'send_message',
+    "Tell the user something in the viewer, in a project's conversation: a reply to their note, progress, a result. Nothing to answer; use ask_user for decisions.",
+    {
+      text: MessageInput.shape.text.describe('The message, in plain text'),
+      design: MessageInput.shape.design.describe('The design whose conversation it belongs to (omit for a general message)'),
+    },
+    {},
+    (args) => {
+      const m = asks.message(args, who);
+      return { id: m.id, design: m.design, at: m.at };
+    },
   );
 
   tool(

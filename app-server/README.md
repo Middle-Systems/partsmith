@@ -3,7 +3,7 @@
 The agent's questions and design proposals, and the user's answers (`docs/decisions/0007`).
 
 - **Agent listener** (8766): HTTPS with mutual TLS; MCP at `/mcp` (`ask_user`, `propose_change`,
-  `check_inbox`, `cancel_ask`) and `GET /agent/inbox?after=&wait=` for `make wait-user`.
+  `send_message`, `check_inbox`, `cancel_ask`) and `GET /agent/inbox?after=&wait=` for `make wait-user`.
 - **User listener** (8767): plain HTTP for the viewer's server only — publish it nowhere.
 
 Deployed with the viewer: `deploy/README.md`. Certificates: the bridge's tooling works on this

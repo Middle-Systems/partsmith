@@ -22,7 +22,8 @@ ships.
 - **Two listeners, one store.**
   - *Agent listener* — HTTPS with mutual TLS, the bridge's scheme (`packages/agent-auth`: own CA,
     `clients.json` allowlist, audit log). kennel's proxy reaches it as the MCP server
-    `partsmith`. Tools: `ask_user`, `propose_change`, `check_inbox`, `cancel_ask`; plus
+    `partsmith`. Tools: `ask_user`, `propose_change`, `check_inbox`, `cancel_ask` (and, since
+    decision 0008, `send_message`); plus
     `GET /agent/inbox` (long-poll) for `make wait-user`.
   - *User listener* — plain HTTP for the viewer's server, published nowhere. It is the only way to
     answer or send a note. It turns away browsers (`Origin` / `Sec-Fetch-Site`) and non-JSON

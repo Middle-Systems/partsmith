@@ -6,6 +6,7 @@ import { ago } from './App.tsx';
 import { api } from './api.ts';
 import { Plate } from './art.tsx';
 import { AskCard, answerText } from './AsksPage.tsx';
+import { Conversation } from './Conversation.tsx';
 import { filamentOf, filamentStyle } from './filament.ts';
 import { GcodeView } from './GcodeView.tsx';
 import { ModelView } from './ModelView.tsx';
@@ -30,6 +31,7 @@ export function DesignPage({
   onAsksChange,
   drafts,
   changedAt,
+  canQueue,
 }: {
   name: string;
   bed: Bed;
@@ -38,6 +40,7 @@ export function DesignPage({
   onAsksChange: () => void;
   drafts: boolean;
   changedAt: number;
+  canQueue: boolean; // a printer is configured: sliced files can be added to the queue here
 }) {
   const [side, setSide] = useState<SideTab>('activity');
   const [design, setDesign] = useState<Design>();
@@ -191,7 +194,7 @@ export function DesignPage({
           <div className="side-tabs" role="tablist">
             {(
               [
-                ...(asks.configured ? [['agent', `Agent${openAsks.length ? ` (${openAsks.length})` : ''}`]] : []),
+                ...(asks.configured ? [['agent', `Chat${openAsks.length ? ` (${openAsks.length})` : ''}`]] : []),
                 ['activity', 'Activity'],
                 ['params', `Parameters${changes.length ? ` (${changes.length})` : ''}`],
                 ['project', 'Project'],
@@ -205,10 +208,7 @@ export function DesignPage({
           </div>
           <div className="side-body">
             {side === 'agent' && (
-              <div className="ask-strip">
-                {openAsks.length === 0 && (
-                  <p className="empty">Nothing waiting. The agent's questions about this project show up here.</p>
-                )}
+              <Conversation asks={asks} design={name}>
                 {openAsks.map((a) => {
                   const proposed = applicable(a.params);
                   // Previewing, and the sliders no longer match the proposal: offer to send them instead.
@@ -227,7 +227,7 @@ export function DesignPage({
                     />
                   );
                 })}
-              </div>
+              </Conversation>
             )}
             {side === 'activity' && <Activity design={design} queue={queue} asks={asks} />}
             {side === 'params' && (
@@ -290,7 +290,15 @@ export function DesignPage({
               <>
                 {design.gcodes.length === 0 && <p className="empty">Not sliced yet.</p>}
                 {design.gcodes.map((g) => (
-                  <GcodeCard key={g.name} g={g} folder={design.folder} />
+                  <GcodeCard
+                    key={g.name}
+                    g={g}
+                    folder={design.folder}
+                    design={design.name}
+                    stale={design.modelMtime !== undefined && design.modelMtime > g.mtime}
+                    inQueue={queue.queued.findIndex((e) => e.design === design.name && e.local === g.name)}
+                    canQueue={canQueue}
+                  />
                 ))}
               </>
             )}
@@ -319,7 +327,7 @@ function Activity({ design, queue, asks }: { design: Design; queue: Queue; asks:
   }
   const mine = (rs: PrintRequest[]) => rs.filter((r) => r.design === design.name);
   for (const r of [...mine(queue.requested), ...mine(queue.queued), ...mine(queue.recent)]) {
-    events.push({ at: Date.parse(r.requestedAt), text: 'Print requested', detail: r.reason ?? r.file });
+    events.push({ at: Date.parse(r.requestedAt), text: r.source === 'user' ? 'You added it to the queue' : 'Print requested', detail: r.source === 'user' ? r.local : (r.reason ?? r.file) });
     const label = { requested: 'Waiting for you in the queue', queued: 'In the queue', started: 'Print started', dismissed: 'Dismissed' }[r.status];
     const at = r.updatedAt ? Date.parse(r.updatedAt) : Date.parse(r.requestedAt) + 1;
     events.push({
@@ -381,7 +389,29 @@ function RenderStatus({ render, usingPipelineStl }: { render: RenderState; using
   return usingPipelineStl ? <span className="badge">out/ STL</span> : null;
 }
 
-function GcodeCard({ g, folder }: { g: GcodeInfo; folder: string }) {
+function GcodeCard({
+  g,
+  folder,
+  design,
+  stale,
+  inQueue,
+  canQueue,
+}: {
+  g: GcodeInfo;
+  folder: string;
+  design: string;
+  stale: boolean; // sliced before the last model.scad change
+  inQueue: number; // position in the queue, -1 if not there
+  canQueue: boolean;
+}) {
+  const [state, setState] = useState<{ busy?: boolean; error?: string }>({});
+  const add = () => {
+    setState({ busy: true });
+    api.addToQueue(design, g.name).then(
+      () => setState({}),
+      (e: Error) => setState({ error: e.message }),
+    );
+  };
   const rows: [string, string | undefined][] = [
     ['Time', g.printTime],
     ['Filament', g.filamentG !== undefined ? `${g.filamentG} g${g.filamentMm ? ` · ${(g.filamentMm / 1000).toFixed(2)} m` : ''}` : undefined],
@@ -406,6 +436,20 @@ function GcodeCard({ g, folder }: { g: GcodeInfo; folder: string }) {
             ))}
         </dl>
         <small>Sliced {new Date(g.mtime).toLocaleString()}</small>
+        {stale && <p className="warn-line">Sliced before the last change to model.scad.</p>}
+        {canQueue && (
+          <div className="queue-add">
+            {inQueue >= 0 && (
+              <a className="badge ok" href="#/queue">
+                In the queue · #{inQueue + 1}
+              </a>
+            )}
+            <button className={inQueue >= 0 ? undefined : 'primary'} disabled={state.busy} onClick={add} title="Check the file, upload it to the printer and put it in the queue. It doesn't start: you start it from the queue.">
+              {state.busy ? 'Adding…' : inQueue >= 0 ? 'Add again' : 'Add to print queue'}
+            </button>
+          </div>
+        )}
+        {state.error && <p className="error">{state.error}</p>}
       </div>
     </div>
   );

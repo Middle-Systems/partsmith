@@ -82,6 +82,7 @@ export interface PrintRequest {
   requestedAt: string;
   order?: number; // position in the queue
   updatedAt?: string;
+  source?: 'agent' | 'user'; // who put it there: the agent's request, or the user's "Add to queue"
   ok?: boolean; // last start attempt
   result?: string; // what happened on the last start attempt
 }
@@ -145,11 +146,22 @@ export interface AgentNote {
   at: string;
 }
 
+/** Something the agent told the user without asking (its side of a project's conversation). */
+export interface AgentMessage {
+  id: string;
+  design?: string;
+  text: string; // plain text from the agent
+  at: string;
+}
+
 export interface AsksState {
   configured: boolean; // an app server is connected (APP_SERVER_URL)
   reachable?: boolean;
   asks: Ask[];
   notes: AgentNote[];
+  messages: AgentMessage[];
+  listening?: boolean; // the agent is waiting on its inbox (make wait-user): a note wakes it now
+  lastSeen?: string; // when the agent last waited on its inbox
 }
 
 export type ServerEvent =

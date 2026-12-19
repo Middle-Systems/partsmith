@@ -1,7 +1,9 @@
 // The conversation between the agent and the user, outside the agent's reach:
 //   asks   — the agent's questions and design proposals, each answered by the user (or cancelled
 //            by the agent);
-//   notes  — things the user sends the agent unprompted (e.g. slider values from the viewer).
+//   notes  — things the user sends the agent unprompted (e.g. slider values, chat messages from a
+//            project's conversation in the viewer);
+//   messages — what the agent tells the user without asking anything (its side of the chat).
 // Every change gets the next sequence number, so either side can ask "what changed since N?" and
 // wait for it. State is one JSON file in the app server's data directory, written atomically.
 import { randomUUID } from 'node:crypto';
@@ -64,6 +66,11 @@ export const NoteInput = z.object({
   params: PARAMS.optional(),
 });
 
+export const MessageInput = z.object({
+  design: DESIGN.optional(),
+  text: text(4000),
+});
+
 export type Answer = z.infer<typeof AnswerInput> & { at: string };
 
 export interface Ask {
@@ -92,10 +99,26 @@ export interface Note {
   at: string;
 }
 
+export interface Message {
+  id: string;
+  seq: number;
+  design?: string;
+  text: string;
+  from: string; // the agent's certificate name
+  at: string;
+}
+
 interface State {
   seq: number;
   asks: Ask[];
   notes: Note[];
+  messages: Message[];
+}
+
+/** Whether the agent is waiting on its inbox right now (`make wait-user`), so a note wakes it. */
+export interface Listening {
+  listening: boolean;
+  lastSeen?: string; // when the agent last waited on its inbox
 }
 
 /** For the agent: what changed since a cursor. */
@@ -109,6 +132,8 @@ export interface Inbox {
 const MAX_OPEN = 10; // the agent can't bury the user in questions
 const KEEP_CLOSED = 200;
 const KEEP_NOTES = 200;
+const KEEP_MESSAGES = 300;
+const LISTEN_GRACE_MS = 10_000; // wait-user re-polls at once; a short gap between polls still counts
 export const MAX_WAIT_MS = 25_000;
 
 export class Asks {
@@ -116,6 +141,8 @@ export class Asks {
   private waiters = new Set<() => void>();
   private path?: string;
   private audit: Audit;
+  private agentWaits = 0;
+  private lastAgentWait?: number;
 
   constructor(opts: { path?: string; audit: Audit }) {
     this.path = opts.path;
@@ -145,6 +172,37 @@ export class Asks {
     this.changed(a);
     this.audit.log({ who, action: 'cancel', id });
     return a;
+  }
+
+  message(input: z.input<typeof MessageInput>, who: string): Message {
+    const m = parse(MessageInput, input);
+    const msg: Message = { id: randomUUID(), seq: ++this.state.seq, ...m, from: who, at: new Date().toISOString() };
+    this.state.messages.push(msg);
+    this.state.messages = this.state.messages.slice(-KEEP_MESSAGES);
+    this.save();
+    this.audit.log({ who, action: 'message', id: msg.id, design: m.design });
+    return msg;
+  }
+
+  /** The agent's long-poll on its inbox: call the returned function when it ends. */
+  agentWaiting(): () => void {
+    this.agentWaits++;
+    this.lastAgentWait = Date.now();
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      this.agentWaits--;
+      this.lastAgentWait = Date.now();
+    };
+  }
+
+  listening(now = Date.now()): Listening {
+    const recent = this.lastAgentWait !== undefined && now - this.lastAgentWait < LISTEN_GRACE_MS;
+    return {
+      listening: this.agentWaits > 0 || recent,
+      ...(this.lastAgentWait !== undefined && { lastSeen: new Date(this.lastAgentWait).toISOString() }),
+    };
   }
 
   inbox(after = 0): Inbox {
@@ -190,9 +248,15 @@ export class Asks {
     return note;
   }
 
-  /** For the viewer: everything still open, plus recent history. */
-  view(): { cursor: number; asks: Ask[]; notes: Note[] } {
-    return { cursor: this.state.seq, asks: this.state.asks.slice(-100), notes: this.state.notes.slice(-50) };
+  /** For the viewer: everything still open, plus recent history, and whether the agent is listening. */
+  view(): { cursor: number; asks: Ask[]; notes: Note[]; messages: Message[] } & Listening {
+    return {
+      cursor: this.state.seq,
+      asks: this.state.asks.slice(-100),
+      notes: this.state.notes.slice(-100),
+      messages: this.state.messages.slice(-100),
+      ...this.listening(),
+    };
   }
 
   get cursor(): number {
@@ -249,13 +313,13 @@ export class Asks {
   }
 
   private load(): State {
-    if (!this.path) return { seq: 0, asks: [], notes: [] };
+    if (!this.path) return { seq: 0, asks: [], notes: [], messages: [] };
     try {
       const s = JSON.parse(readFileSync(this.path, 'utf8')) as State;
       if (typeof s.seq !== 'number' || !Array.isArray(s.asks) || !Array.isArray(s.notes)) throw new Error('unexpected shape');
-      return s;
+      return { ...s, messages: Array.isArray(s.messages) ? s.messages : [] }; // state from before messages
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { seq: 0, asks: [], notes: [] };
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { seq: 0, asks: [], notes: [], messages: [] };
       throw new Error(`can't read ${this.path}: ${(err as Error).message}`);
     }
   }

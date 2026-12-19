@@ -46,6 +46,13 @@ idea ──► designs/<name>/design.md ──► model.scad ──► out/*.stl
   on; it exits with the answer. Act on the answer as the user's decision, cancel asks that no
   longer apply, and pick up notes the user sends (`check_inbox`). Quick back-and-forth stays in the
   terminal.
+- **The project chat** (decision 0008): each project page has a conversation; the user's messages
+  arrive as notes on that design and wake `make wait-user`. Answer them with `send_message` (same
+  design) and act on them. The viewer shows the user whether you're listening, so keep a
+  `make wait-user` running whenever the user might write — not only while asks are open.
+- **After every print request**, put the follow-up in the viewer at once (an `ask_user` card: how did
+  it print / fit?) and keep waiting, so a finished print never leaves the conversation stalled. The
+  user can also queue any sliced file themselves ("Add to print queue" on the Slicing tab).
 - Ask which filament is loaded before slicing for a print.
 - Respect the printer's hard limits (nozzle/bed max) — `slice.sh` rejects G-code above
   `MAX_NOZZLE_C` / `MAX_BED_C`; set them for the printer in use.

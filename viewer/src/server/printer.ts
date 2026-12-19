@@ -6,10 +6,16 @@
 //
 //   requested ──accept──► queued ──start (bed clear)──► started
 //       └──────dismiss──────┴──► dismissed            (a failed start stays queued, with the reason)
+//   "Add to queue" (the user, on a design's sliced file) ──► queued
+//
+// The user can also queue a design's sliced G-code themselves, without a request from the agent:
+// the viewer checks it with the guard, uploads it to the printer and queues it with its hash. That
+// click is the user's in the same way "Start print" is; the agent can't make it.
 //
 // Queue state is runtime state and lives outside the repo (VIEWER_STATE). Each entry keeps its
 // own copy of the request (file, SHA-256), so starting doesn't depend on the request file later.
 import { readFile, writeFile, mkdir, rename } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { join } from 'node:path';
 import { checkGcode, type Limits } from '@partsmith/printer/guard';
 import { Moonraker, type PrinterStatus, type StopResult } from '@partsmith/printer/moonraker';
@@ -83,6 +89,50 @@ export class Printer {
     if (!r) throw new NotFound('no such print request (it may have been replaced)');
     const order = Math.max(0, ...Object.values(await this.load()).map((e) => e.order ?? 0)) + 1;
     return this.save({ ...r, status: 'queued', order, result: undefined });
+  }
+
+  /**
+   * The user queues one of a design's sliced files (designs/<name>/out/<file>.gcode): checked with
+   * the guard, uploaded to the printer under the pipeline's name, queued with its hash. Starting it
+   * re-checks the printer's copy like any other entry.
+   */
+  async add(design: string, local: string): Promise<PrintRequest> {
+    const printer = this.require();
+    if (!/\.gcode$/i.test(local)) throw new BadRequest('pick a sliced .gcode file');
+    const summary = (await this.workshop.list()).find((d) => d.name === design);
+    if (!summary) throw new NotFound(`no design ${design}`);
+    const path = this.workshop.outPath(design, local); // refuses names that leave out/
+    let bytes: Buffer;
+    try {
+      bytes = await readFile(path);
+    } catch {
+      throw new NotFound(`${design} has no ${local} (slice it first)`);
+    }
+    const guard = checkGcode(bytes.toString('utf8'), this.limits!);
+    if (!guard.ok) throw new BadRequest(`refused: ${guard.problems.join('; ')}`);
+    const file = remotePath(design, local, summary.folder, guard.filamentType);
+
+    const status = await printer.status();
+    if (status.file === file && !IDLE_JOBS.includes(status.job)) throw conflict(`${file} is on the printer right now (${status.job})`);
+    try {
+      await printer.upload(file, new Uint8Array(bytes));
+    } catch (err) {
+      throw Object.assign(new Error(`upload to the printer failed: ${(err as Error).message}`), { statusCode: 502 });
+    }
+    const now = new Date().toISOString();
+    const order = Math.max(0, ...Object.values(await this.load()).map((e) => e.order ?? 0)) + 1;
+    return this.save({
+      design,
+      key: `${design}:${guard.sha256}:${now}`,
+      status: 'queued',
+      source: 'user',
+      file,
+      local,
+      sha256: guard.sha256,
+      reason: 'You added it from the viewer',
+      requestedAt: now,
+      order,
+    });
   }
 
   async dismiss(key: string): Promise<PrintRequest> {
@@ -169,6 +219,7 @@ export class Printer {
       sha256: r.sha256,
       ...(typeof r.reason === 'string' && r.reason ? { reason: r.reason } : {}),
       requestedAt: r.requestedAt,
+      source: 'agent',
     };
   }
 
@@ -197,6 +248,18 @@ export class Printer {
     await writeFile(tmp, JSON.stringify(this.entries, null, 2));
     await rename(tmp, this.stateFile);
   }
+}
+
+/**
+ * The printer path for a design's G-code, as scripts/moonraker.sh names uploads:
+ * <folder>/<design>[_<part>]_<MATERIAL>.gcode (out/cube_lid.gcode → misc/cube_lid_PETG.gcode).
+ */
+export function remotePath(design: string, local: string, folder: string, material = 'PLA'): string {
+  const base = basename(local).replace(/\.gcode$/i, '');
+  const mat = material.trim() || 'PLA';
+  let part = (base.startsWith(design) ? base.slice(design.length) : base).replace(/^[-_]/, '').replace(/_/g, '-');
+  if (part.toLowerCase() === mat.toLowerCase()) part = '';
+  return `${folder}/${design}${part ? `_${part}` : ''}_${mat}.gcode`;
 }
 
 function conflict(message: string) {

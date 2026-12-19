@@ -31,7 +31,7 @@ function useRoute(): Route {
 }
 
 const EMPTY_QUEUE: Queue = { requested: [], queued: [], recent: [] };
-const NO_ASKS: AsksState = { configured: false, asks: [], notes: [] };
+const NO_ASKS: AsksState = { configured: false, asks: [], notes: [], messages: [] };
 
 export function App() {
   const route = useRoute();
@@ -101,6 +101,7 @@ export function App() {
             onAsksChange={refreshAsks}
             drafts={info?.backend !== 'manifold'}
             changedAt={changed?.design === route.name ? changed.at : 0}
+            canQueue={info?.printer === true}
           />
         )}
       </main>

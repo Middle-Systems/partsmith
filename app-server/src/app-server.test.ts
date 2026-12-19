@@ -90,7 +90,7 @@ test('the agent cannot answer: answer and note routes exist only on the user lis
   const a = await as('agent').fetch('/user/asks/x/answer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(a.status, 404);
   const tools = (await (await mcp()).listTools()).tools.map((t) => t.name).sort();
-  assert.deepEqual(tools, ['ask_user', 'cancel_ask', 'check_inbox', 'propose_change']);
+  assert.deepEqual(tools, ['ask_user', 'cancel_ask', 'check_inbox', 'propose_change', 'send_message']);
 });
 
 test('a question round trip: ask, long-poll wakes on the answer, inbox shows it once', async () => {
@@ -155,10 +155,43 @@ test('the user listener serves the viewer server only: no browsers, JSON only', 
   assert.deepEqual(inbox.notes.at(-1).params, { letter_h: 72 });
 });
 
+test("the agent's messages show in the viewer's state, never in the agent's inbox as the user's", async () => {
+  const client = await mcp();
+  const before = asks.cursor;
+  const sent = (await call(client, 'send_message', { design: 'huskers-n-cutter', text: 'Sliced: 2 h 3 min.' })).json();
+  assert.equal(sent.design, 'huskers-n-cutter');
+  const state = (await (await user('/user/state')).json()) as { messages: { id: string; text: string; from: string }[] };
+  const m = state.messages.find((x) => x.id === sent.id)!;
+  assert.equal(m.text, 'Sliced: 2 h 3 min.');
+  assert.equal(m.from, 'agent');
+  const box = (await call(client, 'check_inbox', { after: before })).json();
+  assert.deepEqual(box.notes, [], 'a message is not a note from the user');
+  assert.ok((await call(client, 'send_message', { text: 'hi \u001b[2J' })).error);
+  assert.ok((await call(client, 'send_message', { text: '   ' })).error);
+});
+
+test('the viewer sees whether the agent is listening (waiting on its inbox)', async () => {
+  const later = Date.now() + 60_000;
+  assert.equal(asks.listening(later).listening, false, 'nobody has waited for a minute');
+  const polling = as('agent').fetch(`/agent/inbox?after=${asks.cursor}&wait=5`).then((r) => r.json());
+  await new Promise((r) => setTimeout(r, 200));
+  const state = (await (await user('/user/state')).json()) as { listening: boolean; lastSeen?: string };
+  assert.equal(state.listening, true);
+  assert.ok(state.lastSeen);
+  assert.equal(asks.listening(Date.now() + 60_000).listening, true, 'still waiting');
+  await user('/user/notes', { design: 'huskers-n-cutter', text: 'Make it 80 mm please' });
+  const box = (await polling) as { notes: { text: string }[] };
+  assert.equal(box.notes.at(-1)!.text, 'Make it 80 mm please', 'a conversation note wakes the waiting agent');
+  assert.equal(asks.listening(Date.now() + 60_000).listening, false, 'the wait ended');
+  // a check without waiting is not listening
+  await as('agent').fetch(`/agent/inbox?after=${asks.cursor}`);
+  assert.equal(asks.listening(Date.now() + 60_000).listening, false);
+});
+
 test('state survives a restart; every action is audited', () => {
   const reloaded = new Asks({ path: join(dir, 'state.json'), audit: new Audit() });
   assert.equal(reloaded.cursor, asks.cursor);
   const audit = readFileSync(join(dir, 'audit.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  for (const action of ['ask', 'propose', 'answer', 'cancel', 'note']) assert.ok(audit.some((e) => e.action === action), action);
+  for (const action of ['ask', 'propose', 'answer', 'cancel', 'note', 'message']) assert.ok(audit.some((e) => e.action === action), action);
   assert.ok(audit.filter((e) => e.action === 'answer').every((e) => e.who === 'user'));
 });

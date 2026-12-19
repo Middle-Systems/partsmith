@@ -6,6 +6,7 @@ import type { Ask, AskAnswer, AsksState, Param, ParamValue } from '../shared/api
 import { ago } from './App.tsx';
 import { api } from './api.ts';
 import { Spool } from './art.tsx';
+import { Conversation } from './Conversation.tsx';
 import { filamentStyle } from './filament.ts';
 
 export function AsksPage({ asks, onChange }: { asks: AsksState; onChange: () => void }) {
@@ -35,6 +36,10 @@ export function AsksPage({ asks, onChange }: { asks: AsksState; onChange: () => 
       {open.map((a) => (
         <AskCard key={a.id} ask={a} onDone={onChange} />
       ))}
+
+      <h2>General conversation</h2>
+      <p className="muted hint-line">Not about one project? Write here. Each project also has its own chat on its page.</p>
+      <Conversation asks={asks} />
 
       {closed.length > 0 && (
         <>

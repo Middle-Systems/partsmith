@@ -3,7 +3,7 @@
 // Agent listener — HTTPS with mutual TLS, published so kennel's proxy can reach it. Every
 // connection presents a client certificate from the app server's CA whose fingerprint is in
 // clients.json (as for the printer bridge):
-//   POST|GET|DELETE /mcp        MCP tools: ask_user, propose_change, check_inbox, cancel_ask
+//   POST|GET|DELETE /mcp        MCP tools: ask_user, propose_change, send_message, check_inbox, cancel_ask
 //   GET /agent/inbox?after=&wait=  the same inbox, long-polled (`make wait-user`)
 //   GET /whoami
 //
@@ -11,7 +11,8 @@
 // to (deploy/compose.yaml: an internal network, nothing published). It is the only way to answer,
 // so an answer can't come from the agent. Browsers are turned away: the viewer's server talks to
 // it, its page never does.
-//   GET  /user/state?after=&wait=  open asks and recent history, long-polled
+//   GET  /user/state?after=&wait=  open asks, recent history (asks, notes, the agent's messages)
+//                                  and whether the agent is listening, long-polled
 //   POST /user/asks/:id/answer     {choice?, text?, approved?, params?}
 //   POST /user/notes               {design?, text?, params?}
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -70,9 +71,14 @@ export async function createAgentServer(opts: { asks: Asks; clients: Clients; tl
 
   app.get('/agent/inbox', async (req) => {
     const { after, waitMs } = longPoll(req.query);
-    await asks.wait(after, waitMs);
-    const box = asks.inbox(after);
-    return box;
+    // A waiting agent is a listening one: the viewer tells the user whether a note wakes it now.
+    const done = waitMs > 0 ? asks.agentWaiting() : undefined;
+    try {
+      await asks.wait(after, waitMs);
+    } finally {
+      done?.();
+    }
+    return asks.inbox(after);
   });
 
   app.route({
