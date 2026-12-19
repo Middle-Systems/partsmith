@@ -21,3 +21,6 @@ bridge-data/
 bridge/dev-data/
 app-server/dev-data/
 deploy/.env
+
+# Python bytecode
+__pycache__/

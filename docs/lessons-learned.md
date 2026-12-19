@@ -53,3 +53,17 @@
   its target (first real print through the bridge, 2026-12-15; the bridge call timed out). Only
   emergency stop (`M112`) bypasses that. Now pause/cancel answer within 5 s ("queued: waiting for
   the bed to reach 70 °C") and still apply later; `emergency_stop` (and the viewer's button) cut through.
+- PrusaSlicer `dont_support_bridges = 1` can treat a cantilever's underside as a bridge and drop
+  its supports entirely (drill fork, 2026-12-18: supports stopped at 4.5 mm, far prong at ~90 mm
+  printed in mid-air). After slicing, check the Z range of `;TYPE:Support material` in the G-code.
+- PrusaSlicer's default support gaps weld to PETG (0.2 mm XY gap, 100 % interface, sheath): the
+  user couldn't remove them without a knife. Since the move to PrusaSlicer 2.9 (2026-12-19), the
+  base profile uses organic supports with a 1.2 mm XY gap, a 0.3 mm contact gap and a sparse
+  interface. Check removal by hand with a coupon of the supported feature before long prints.
+- PrusaSlicer 2.9 auto supports (threshold 0) also support exact 45° faces, e.g. the drill fork's
+  braces; 2.5 left them alone. Set `support_material_threshold` (e.g. 40) when only real overhangs
+  should get support, and check where support tops land per feature, not just that the check passes.
+- Organic supports with the base profile's sparse interface (0.6 spacing, 2 layers) reach only
+  ~63 % of an overhang (drill fork, 2026-12-19): removable by hand, but the first layer droops
+  between tips. Spacing 0.3 + 3 layers + `support_tree_top_rate = 30%` measured 88 % in the slicer;
+  untested in print. Try it on a coupon when a part needs a cleaner underside.

@@ -28,6 +28,8 @@ idea ──► designs/<name>/design.md ──► model.scad ──► out/*.stl
 4. **Slice.** `make slice NAME=<name> [FILAMENT=petg]`. Pick the orientation by where supports
    land: compare none / build-plate-only / everywhere and keep supports off functional surfaces.
    Per-design overrides go in `designs/<name>/slice.ini`. Report time and filament.
+   `slice.sh` runs `scripts/check-supports.py` and deletes G-code that prints an overhang in
+   mid-air; set `ALLOW_UNSUPPORTED="..."` only with the user's OK after showing them the report.
 5. **Hand off / publish.** `make publish` uploads to `<folder>/<design>[_<part>]_<MATERIAL>.gcode`
    (folders from `config/print-folders.conf`). Thumbnails are embedded by `slice.sh`.
 
@@ -53,6 +55,10 @@ idea ──► designs/<name>/design.md ──► model.scad ──► out/*.stl
 - **After every print request**, put the follow-up in the viewer at once (an `ask_user` card: how did
   it print / fit?) and keep waiting, so a finished print never leaves the conversation stalled. The
   user can also queue any sliced file themselves ("Add to print queue" on the Slicing tab).
+- **The user's warnings about a print are blockers.** When the user says a feature will fail
+  (floating, sagging, too thin), don't request that print until you can show, from the sliced
+  G-code, what holds that feature up (supports at its height, the braces under it). "Fixed in the
+  model" is not evidence; the slicer can still drop supports.
 - Ask which filament is loaded before slicing for a print.
 - Respect the printer's hard limits (nozzle/bed max) — `slice.sh` rejects G-code above
   `MAX_NOZZLE_C` / `MAX_BED_C`; set them for the printer in use.
@@ -69,4 +75,4 @@ idea ──► designs/<name>/design.md ──► model.scad ──► out/*.stl
 ## Environment
 Runs in a kennel sandbox (read-only `.kennel/`, `.devcontainer/`, `.mcp.json`; allowlisted egress;
 no LAN access — printer access comes via kennel MCP servers). Tools in the image: openscad,
-prusa-slicer, xvfb, xauth, admesh. See `docs/lessons-learned.md` for PrusaSlicer 2.5 quirks.
+prusa-slicer, xvfb, xauth, admesh. See `docs/lessons-learned.md` for PrusaSlicer quirks (the image now has 2.9; some 2.5 notes may be stale).

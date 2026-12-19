@@ -4,12 +4,16 @@ DEFS    ?=
 FILAMENT ?=
 # Extra prusa-slicer args, e.g. SLICE_ARGS="--perimeters 4 --fill-density 40%"
 SLICE_ARGS ?=
+# A named part of a design (model.scad's `part` parameter), e.g. PART=coupon → <name>_coupon.*
+PART ?=
+export PART
 
 # A design lives in designs/<name> or calibration/<name> (scripts/design-dir.sh).
 DIR   = $(firstword $(wildcard designs/$(NAME) calibration/$(NAME)) designs/$(NAME))
 OUT   = $(DIR)/out
-STL   = $(OUT)/$(NAME).stl
-GCODE = $(OUT)/$(NAME).gcode
+STEM  = $(NAME)$(if $(PART),_$(PART))
+STL   = $(OUT)/$(STEM).stl
+GCODE = $(OUT)/$(STEM).gcode
 
 .PHONY: help new render check slice upload publish request-print wait-user print status list clean require-name
 
